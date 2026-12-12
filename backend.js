@@ -50,11 +50,16 @@ const defaultProfile = (name) => ({ name, ratings: { bullet: 600, blitz: 600, ra
 async function hydrate() { // pull the account's data into localStorage so the rest of the app can stay synchronous
   const uref = F.doc(db, 'users', user.uid);
   let snap = await F.getDoc(uref);
-  if (!snap.exists()) { profile = defaultProfile(pendingName || 'Guest' + (1000 + Math.floor(Math.random() * 9000))); await F.setDoc(uref, profile); }
-  else profile = snap.data();
+  if (!snap.exists()) { // new account: create the profile and claim its username in one transaction
+    for (let i = 0; i < 8 && !profile; i++) {
+      const nm = pendingName || 'Guest' + (1000 + Math.floor(Math.random() * 90000));
+      try { await F.runTransaction(db, async (tx) => { const nref = F.doc(db, 'usernames', nm.toLowerCase()); const n = await tx.get(nref); if (n.exists() && n.data().uid !== user.uid) throw new Error('taken'); tx.set(nref, { uid: user.uid }); tx.set(uref, defaultProfile(nm)); }); profile = defaultProfile(nm); }
+      catch (e) { if (pendingName || i === 7) throw e; }
+    }
+  } else profile = snap.data();
   let games = [];
   try { const q = F.query(F.collection(db, 'users', user.uid, 'games'), F.orderBy('date', 'desc'), F.limit(300)); games = (await F.getDocs(q)).docs.map(d => d.data()); } catch (e) { console.warn('could not load games', e); }
-  raw.set('me', JSON.stringify({ ...profile, hist: games }));
+  { const { rt, ...p } = profile; raw.set('me', JSON.stringify({ ...p, hist: games })); }
   try { const kv = await F.getDoc(F.doc(db, 'users', user.uid, 'private', 'kv')); const d = kv.exists() ? kv.data() : {}; for (const k of SYNC_PRIVATE) { if (typeof d[k] === 'string') raw.set(k, d[k]); else raw.del(k); } } catch (e) { console.warn('could not load settings', e); }
 }
 
@@ -69,7 +74,7 @@ export async function flushNow() {
   try {
     if (keys.includes('me')) {
       const me = JSON.parse(latest.me || raw.get('me') || '{}');
-      await F.setDoc(F.doc(db, 'users', user.uid), clean({ name: me.name, ratings: me.ratings, rd: me.rd, last: me.last || {}, stats: me.stats, ver: 2, created: profile && profile.created || Date.now(), updated: Date.now() }));
+      await F.setDoc(F.doc(db, 'users', user.uid), { ...clean({ name: me.name, ratings: me.ratings, rd: me.rd, last: me.last || {}, stats: me.stats, ver: 2, created: profile && profile.created || Date.now(), updated: Date.now() }), rt: F.serverTimestamp() });
     }
     const kv = {}; for (const k of keys) if (SYNC_PRIVATE.includes(k)) { const v = latest[k] ?? raw.get(k); if (v != null) kv[k] = v; }
     if (Object.keys(kv).length) await F.setDoc(F.doc(db, 'users', user.uid, 'private', 'kv'), kv, { merge: true });
@@ -87,7 +92,7 @@ export async function claimName(name) { // unique, case-insensitive; releases th
     const u = await tx.get(uref); const old = u.exists() ? String(u.data().name || '').toLowerCase() : '';
     if (old && old !== key) { const o = F.doc(db, 'usernames', old); const os = await tx.get(o); if (os.exists() && os.data().uid === user.uid) tx.delete(o); }
     tx.set(nref, { uid: user.uid });
-    if (u.exists()) tx.update(uref, { name, updated: Date.now() }); else tx.set(uref, { ...defaultProfile(name) });
+    if (u.exists()) tx.update(uref, { name, updated: Date.now() }); else tx.set(uref, defaultProfile(name));
   });
   if (profile) profile.name = name;
 }
@@ -117,7 +122,8 @@ function authScreen() {
         if (mode === 'up') {
           const nm = f.username.value.trim(); if (!NAME_RE.test(nm)) return void (err.textContent = 'Username: 3–16 letters, numbers, _ or -');
           pendingName = nm; const c = await A.createUserWithEmailAndPassword(auth, email, pw); user = c.user;
-          try { await claimName(nm); } catch (x) { await c.user.delete(); pendingName = null; throw x; }
+          try { const nref = F.doc(db, 'usernames', nm.toLowerCase()); if ((await F.getDoc(nref)).exists()) throw new Error('That username is taken'); }
+          catch (x) { await c.user.delete().catch(() => {}); pendingName = null; throw x; }
           done(c.user);
         } else { const c = await A.signInWithEmailAndPassword(auth, email, pw); done(c.user); }
       } catch (x) { fail(x); }
@@ -142,13 +148,13 @@ function authScreen() {
 /* ------------------------------------------------------------------ live multiplayer "room" on Firestore */
 export function makeRoom() {
   const uid = user.uid, hs = { chess: [], peers: [] }, peers = new Map(), t0 = Date.now() - 5000;
-  const players = new Map(), subs = new Map(); let lastPres = null, presTimer = null, lastPresWrite = 0;
+  const players = new Map(), subs = new Map(), gotIds = new Set(), gameIds = new Set(); let lastPres = null, presTimer = null, lastPresWrite = 0;
   const fire = () => { const cut = Date.now() - 70000; hs.peers.forEach(f => f([...peers.values()].filter(p => p.t > cut && p.state && p.state.cid !== uid).map(p => ({ state: p.state })))); };
   const deliver = (m) => hs.chess.forEach(f => { try { f(m); } catch (e) { console.error(e); } });
   const writePres = () => { presTimer = null; lastPresWrite = Date.now(); if (lastPres) F.setDoc(F.doc(db, 'presence', uid), clean({ state: lastPres, t: Date.now() })).catch(() => {}); };
   F.onSnapshot(F.collection(db, 'presence'), (snap) => { snap.docChanges().forEach(ch => { if (ch.type === 'removed') peers.delete(ch.doc.id); else peers.set(ch.doc.id, ch.doc.data()); }); fire(); }, (e) => console.warn('presence listener', e));
   setInterval(fire, 15000); setInterval(() => { if (lastPres) writePres(); }, 25000);
-  F.onSnapshot(F.query(F.collection(db, 'inbox', uid, 'msgs'), F.where('t', '>', t0)), (snap) => snap.docChanges().forEach(ch => { if (ch.type === 'added') { deliver(ch.doc.data().m); F.deleteDoc(ch.doc.ref).catch(() => {}); } }), (e) => console.warn('inbox listener', e));
+  F.onSnapshot(F.query(F.collection(db, 'inbox', uid, 'msgs'), F.where('t', '>', t0)), (snap) => snap.docChanges().forEach(ch => { if (ch.type === 'added' && !gotIds.has(ch.doc.id)) { gotIds.add(ch.doc.id); const m = ch.doc.data().m; F.deleteDoc(ch.doc.ref).catch(() => {}); deliver(m); } }), (e) => console.warn('inbox listener', e));
   const exp = () => new Date(Date.now() + 36e5 * 24);
   return {
     hbMs: 15000,
@@ -163,8 +169,10 @@ export function makeRoom() {
     on(topic, f) { hs.chess.push(f); }, onPeers(f) { hs.peers.push(f); },
     watch(gid, ps) { // follow a game's messages + its latest state (players and spectators)
       for (const [id, un] of subs) { if (id !== gid) { un.forEach(u => u()); subs.delete(id); } }
-      if (ps) players.set(gid, ps); if (subs.has(gid)) return;
-      const a = F.onSnapshot(F.query(F.collection(db, 'games', gid, 'msgs'), F.where('t', '>', Date.now() - 15000)), (snap) => snap.docChanges().forEach(ch => { if (ch.type === 'added') deliver(ch.doc.data().m); }), (e) => console.warn('game listener', e));
+      if (ps) { players.set(gid, ps); // create the live-game doc up front so the rules can check who the players are
+        F.setDoc(F.doc(db, 'games', gid), { state: { type: 'state', gid, sans: [] }, p: ps, t: Date.now(), exp: exp() }, { merge: true }).catch((e) => console.warn('game doc', e)); }
+      if (subs.has(gid)) return;
+      const a = F.onSnapshot(F.query(F.collection(db, 'games', gid, 'msgs'), F.where('t', '>', Date.now() - 15000)), (snap) => snap.docChanges().forEach(ch => { if (ch.type === 'added' && !gameIds.has(ch.doc.id)) { gameIds.add(ch.doc.id); deliver(ch.doc.data().m); } }), (e) => console.warn('game listener', e));
       const b = F.onSnapshot(F.doc(db, 'games', gid), (s) => { if (s.exists() && s.data().state) deliver(s.data().state); }, () => {});
       subs.set(gid, [a, b]);
     },

@@ -35,3 +35,5 @@ export const onSnapshot = (target, cb) => {
   };
   subs.add(run); setTimeout(() => run(load()), 0); return () => subs.delete(run);
 };
+
+export const serverTimestamp = () => Date.now();

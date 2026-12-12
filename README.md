@@ -50,13 +50,21 @@ The site appears at `https://YOURNAME.github.io/REPO/`.
 | Game offers | `inbox/{uid}/msgs` |
 | Live games and spectating | `games/{id}` + `games/{id}/msgs` |
 
+## Security model (firestore.rules)
+
+* Everything needs a signed-in user (guests are anonymous accounts); nothing is public.
+* You can only read/write your own games and settings; profiles are readable by signed-in users, writable only by their owner.
+* Usernames are unique, and a profile's name must be a username document you own (claimed in the same transaction).
+* Profile values are range-checked (ratings 100–4000, deviation 30–350); win/loss/draw counts can only go up, by at most 3 per write.
+* A rating can only change in the same write that records finished games, by at most 300 points per time control, and at most once every 10 seconds (checked against the server clock).
+* Live games: only the two players can write moves/results/draw/rematch messages; anyone signed in can post short chat lines; message types and sizes are validated, and game offers can't be sent to yourself.
+* Optional extra hardening in the console: turn on **App Check** (reCAPTCHA v3) so only your site can talk to Firebase, and keep Authentication's **email enumeration protection** on.
+
 ## Honest limitations
 
-* **Ratings are computed in the browser.** `firestore.rules` caps how far a rating may move per write and
-  validates its shape, but with no server code (Cloud Functions need the paid Blaze plan) a determined cheater
-  can still edit their own rating. Treat it as a friendly club, not a ranked ladder. Moving rating updates to a
-  Cloud Function that reads the finished game is the proper fix.
-* Live-game rules only check that the writer is a player; move legality is verified by each client.
+* **Rating maths still runs in the browser.** The rules cap how fast a rating can move, but cannot recompute Glicko (rules have no `log`/`exp`), so a determined cheater can still creep their own rating upward — about 300 points per 10 seconds at most. Proper fix: a Cloud Function (paid Blaze plan) that reads the finished game and writes the rating.
+* Two throwaway accounts can farm results against each other for the same reason. Treat ratings as a friendly club, not a ranked ladder.
+* Move legality in live games is verified by each client, not the server.
 * The Firebase config in `firebase-config.js` is public by design — security comes from the rules.
 * Firestore listens on all of `presence`, which is fine for a small club but would need paging at scale.
 

@@ -286,7 +286,7 @@ function onNet(m) {
     const d = newDesc(s.color, meInfo(c), { cid: m.from, name: m.name, rating: (m.ratings || {})[c] || 600, rd: (m.rds || {})[c] }, s);
     emit({ type: 'start', to: m.from, game: d }); startLocal(d); return;
   }
-  if (m.type === 'start') { if (!busy()) startLocal(m.game); return; }
+  if (m.type === 'start') { if (!busy() && !seen.has(m.game.id)) startLocal(m.game); return; }
   if (!G || m.gid !== G.id) return;
   const g = G;
   if (![g.w.cid, g.b.cid].includes(m.from) && m.type !== 'chat') return; // only the two players may move or change the game
