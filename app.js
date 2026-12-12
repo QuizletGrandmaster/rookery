@@ -1510,7 +1510,7 @@ function refreshSide() {
   const uc = $('#ucard'); if (!uc) return;
   const best = Object.entries(ME.ratings).sort((a, b) => b[1] - a[1])[0];
   uc.replaceChildren(h('div', { class: 'avatar' }, h('i', { class: 'wN' })), h('div', {}, h('div', { class: 'nmx' }, ME.name), h('div', { class: 'sub' }, `${best[0]} ${best[1]}`)));
-  const np = $('#netpill'); if (np) np.replaceChildren(h('span', { class: 'dot' + (netState === 'ok' ? ' ok' : '') }), netState === 'ok' ? `Online · ${peers.length + 1} here` : netState === 'offline' ? 'Offline (solo modes only)' : 'Connecting…');
+  const np = $('#netpill'); if (np) np.replaceChildren(h('span', { class: 'dot' + (netState === 'ok' ? ' ok' : '') }), netState === 'ok' ? (isCloud ? (peers.length ? `Online · ${peers.length} searching or playing` : 'Online') : `Online · ${peers.length + 1} here`) : netState === 'offline' ? 'Offline (solo modes only)' : 'Connecting…');
   const lb = $('#liveBadge'); if (lb) { const n = liveGames().length; lb.hidden = !n; lb.textContent = n + ' live'; lb.classList.add('hot'); }
 }
 function liveGames() { const s = new Set(); return peers.filter(p => p.game && !s.has(p.game.id) && s.add(p.game.id)).map(p => p.game); }

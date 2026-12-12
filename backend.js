@@ -81,8 +81,13 @@ export async function flushNow() {
   } catch (e) { console.warn('cloud save failed', e); keys.forEach(k => dirty.add(k)); timer = setTimeout(flushNow, 8000); }
 }
 export async function addGame(entry) { if (state.mode !== 'cloud') return; try { await F.setDoc(F.doc(db, 'users', user.uid, 'games', String(entry.id)), clean(entry)); } catch (e) { console.warn('could not save game', e); } }
-export async function topPlayers(cat, n = 100) { // global leaderboard for one time-control category
+const lbCache = {}; // per category, 2 minutes — a leaderboard view costs up to 200 reads
+export async function topPlayers(cat, n = 100, force = false) { // global leaderboard for one time-control category
   if (state.mode !== 'cloud') return [];
+  const c = lbCache[cat]; if (!force && c && Date.now() - c.t < 120000) return c.rows;
+  const rows = await loadTop(cat, n); lbCache[cat] = { t: Date.now(), rows }; return rows;
+}
+async function loadTop(cat, n) {
   const q = F.query(F.collection(db, 'users'), F.orderBy('ratings.' + cat, 'desc'), F.limit(n * 2));
   const out = []; for (const d of (await F.getDocs(q)).docs) { const x = d.data(); if (!x.last || !x.last[cat] || !x.name) continue; out.push({ uid: d.id, name: x.name, rating: Math.round(x.ratings[cat]), prov: (x.rd && x.rd[cat] || 350) > 110, w: x.stats.w, d: x.stats.d, l: x.stats.l }); if (out.length >= n) break; }
   return out;
@@ -154,17 +159,19 @@ function authScreen() {
 /* ------------------------------------------------------------------ live multiplayer "room" on Firestore */
 export function makeRoom() {
   const uid = user.uid, hs = { chess: [], peers: [] }, peers = new Map(), t0 = Date.now() - 5000;
-  const players = new Map(), subs = new Map(), gotIds = new Set(), gameIds = new Set(); let lastPres = null, presTimer = null, lastPresWrite = 0;
-  const fire = () => { const cut = Date.now() - 70000; hs.peers.forEach(f => f([...peers.values()].filter(p => p.t > cut && p.state && p.state.cid !== uid).map(p => ({ state: p.state })))); };
+  const players = new Map(), subs = new Map(), gotIds = new Set(), gameIds = new Set(); let lastPres = null, presTimer = null, lastPresWrite = 0, presWritten = false;
+  // Presence is only published while searching for a game or playing one. Idle tabs write nothing and nobody reads them, so reads stay roughly linear in the number of players.
+  const active = (s) => !!(s && (s.seek || s.game));
+  const fire = () => { const cut = Date.now() - 100000; hs.peers.forEach(f => f([...peers.values()].filter(p => p.t > cut && p.state && p.state.cid !== uid).map(p => ({ state: p.state })))); };
   const deliver = (m) => hs.chess.forEach(f => { try { f(m); } catch (e) { console.error(e); } });
-  const writePres = () => { presTimer = null; lastPresWrite = Date.now(); if (lastPres) F.setDoc(F.doc(db, 'presence', uid), clean({ state: lastPres, t: Date.now() })).catch(() => {}); };
-  F.onSnapshot(F.collection(db, 'presence'), (snap) => { snap.docChanges().forEach(ch => { if (ch.type === 'removed') peers.delete(ch.doc.id); else peers.set(ch.doc.id, ch.doc.data()); }); fire(); }, (e) => console.warn('presence listener', e));
-  setInterval(fire, 15000); setInterval(() => { if (lastPres) writePres(); }, 25000);
+  const writePres = () => { presTimer = null; lastPresWrite = Date.now(); if (active(lastPres)) { presWritten = true; F.setDoc(F.doc(db, 'presence', uid), clean({ state: lastPres, t: Date.now() })).catch(() => {}); } };
+  F.onSnapshot(F.query(F.collection(db, 'presence'), F.where('t', '>', Date.now() - 120000)), (snap) => { snap.docChanges().forEach(ch => { if (ch.type === 'removed') peers.delete(ch.doc.id); else peers.set(ch.doc.id, ch.doc.data()); }); fire(); }, (e) => console.warn('presence listener', e));
+  setInterval(fire, 15000); setInterval(() => { if (active(lastPres)) writePres(); }, 40000);
   F.onSnapshot(F.query(F.collection(db, 'inbox', uid, 'msgs'), F.where('t', '>', t0)), (snap) => snap.docChanges().forEach(ch => { if (ch.type === 'added' && !gotIds.has(ch.doc.id)) { gotIds.add(ch.doc.id); const m = ch.doc.data().m; F.deleteDoc(ch.doc.ref).catch(() => {}); deliver(m); } }), (e) => console.warn('inbox listener', e));
   const exp = () => new Date(Date.now() + 36e5 * 24);
   return {
     hbMs: 15000,
-    presence(s) { lastPres = s; if (presTimer) return; const wait = Math.max(0, 1000 - (Date.now() - lastPresWrite)); presTimer = setTimeout(writePres, wait); },
+    presence(s) { lastPres = s; if (!active(s)) { if (presTimer) { clearTimeout(presTimer); presTimer = null; } if (presWritten) { presWritten = false; F.deleteDoc(F.doc(db, 'presence', uid)).catch(() => {}); } return; } if (presTimer) return; const wait = Math.max(0, 1000 - (Date.now() - lastPresWrite)); presTimer = setTimeout(writePres, wait); },
     emit(topic, m) {
       m = clean(m);
       if (m.to) return F.addDoc(F.collection(db, 'inbox', m.to, 'msgs'), { m, from: uid, t: Date.now(), exp: exp() }).catch((e) => console.warn('send failed', e));
