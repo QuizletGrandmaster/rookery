@@ -389,19 +389,19 @@ const IC = {
 };
 function ic(n) { const t = document.createElement('template'); t.innerHTML = `<svg class="i" viewBox="0 0 24 24">${IC[n] || ''}</svg>`; return t.content.firstChild; }
 const PAGES = [
-  { g: 'Play', r: 'play', t: 'Play online', d: 'Find an opponent or accept a challenge', i: 'play', kw: 'lobby multiplayer pair seek' },
-  { g: 'Play', r: 'computer', t: 'Play computer', d: 'Practice against the engine', i: 'cpu', kw: 'bot engine ai stockfish' },
-  { g: 'Play', r: 'watch', t: 'Watch live', d: 'Spectate games in progress', i: 'eye', kw: 'spectate tv' },
-  { g: 'Learn', r: 'puzzles', t: 'Puzzles', d: 'Solve tactics, climb the puzzle rating, race in Rush', i: 'puzzle', kw: 'tactics training rush rated theme mate fork pin' },
-  { g: 'Learn', r: 'coaches', t: 'Coaches', d: 'Play a game with a coach who explains your moves', i: 'coach', kw: 'lesson teacher hints take back feedback explain learn' },
-  { g: 'Learn', r: 'openings', t: 'Opening trainer', d: 'Study and drill 3,800+ named openings from the ECO database', i: 'book', kw: 'opening eco practice repertoire theory book drill learn' },
-  { g: 'Analyze', r: 'analysis', t: 'Analysis board', d: 'Explore positions with engine evaluation', i: 'activity', kw: 'eval pgn import review' },
-  { g: 'Customize', r: 'boards', t: 'Boards', d: 'Choose a board style', i: 'grid', kw: 'theme color texture wood marble' },
-  { g: 'Customize', r: 'pieces', t: 'Pieces', d: 'Choose a piece set', i: 'crown', kw: 'theme set style' },
-  { g: 'Customize', r: 'colors', t: 'Colour schemes', d: 'Change the look of the whole site', i: 'palette', kw: 'theme color colour scheme dark light kiwi monkeytype' },
-  { g: 'Customize', r: 'options', t: 'Options', d: 'Sound, animation and display preferences', i: 'sliders', kw: 'settings sound coordinates highlight' },
-  { g: 'You', r: 'profile', t: 'Profile', d: 'Your ratings and name', i: 'user', kw: 'rating name stats' },
-  { g: 'You', r: 'history', t: 'Game history', d: 'Every game you play — online, bots and coaches', i: 'clock', kw: 'pgn past games' },
+  { g: 'Play', r: 'play', c: '#43a047', t: 'Play online', d: 'Find an opponent or accept a challenge', i: 'play', kw: 'lobby multiplayer pair seek' },
+  { g: 'Play', r: 'computer', c: '#5c6bc0', t: 'Play computer', d: 'Practice against the engine', i: 'cpu', kw: 'bot engine ai stockfish' },
+  { g: 'Play', r: 'watch', c: '#e53935', t: 'Watch live', d: 'Spectate games in progress', i: 'eye', kw: 'spectate tv' },
+  { g: 'Learn', r: 'puzzles', c: '#f59e0b', t: 'Puzzles', d: 'Solve tactics, climb the puzzle rating, race in Rush', i: 'puzzle', kw: 'tactics training rush rated theme mate fork pin' },
+  { g: 'Learn', r: 'coaches', c: '#8e24aa', t: 'Coaches', d: 'Play a game with a coach who explains your moves', i: 'coach', kw: 'lesson teacher hints take back feedback explain learn' },
+  { g: 'Learn', r: 'openings', c: '#0e8fb0', t: 'Opening trainer', d: 'Study and drill 3,800+ named openings from the ECO database', i: 'book', kw: 'opening eco practice repertoire theory book drill learn' },
+  { g: 'Analyze', r: 'analysis', c: '#00a37a', t: 'Analysis board', d: 'Explore positions with engine evaluation', i: 'activity', kw: 'eval pgn import review' },
+  { g: 'Customize', r: 'boards', c: '#8d6e63', t: 'Boards', d: 'Choose a board style', i: 'grid', kw: 'theme color texture wood marble' },
+  { g: 'Customize', r: 'pieces', c: '#d4a000', t: 'Pieces', d: 'Choose a piece set', i: 'crown', kw: 'theme set style' },
+  { g: 'Customize', r: 'colors', c: '#e91e63', t: 'Colour schemes', d: 'Change the look of the whole site', i: 'palette', kw: 'theme color colour scheme dark light kiwi monkeytype' },
+  { g: 'Customize', r: 'options', c: '#607d8b', t: 'Options', d: 'Sound, animation and display preferences', i: 'sliders', kw: 'settings sound coordinates highlight' },
+  { g: 'You', r: 'profile', c: '#1e88e5', t: 'Profile', d: 'Your ratings and name', i: 'user', kw: 'rating name stats' },
+  { g: 'You', r: 'history', c: '#ff7043', t: 'Game history', d: 'Every game you play — online, bots and coaches', i: 'clock', kw: 'pgn past games' },
 ];
 const ALIAS = { home: 'play', me: 'profile', themes: 'boards' };
 
@@ -1445,7 +1445,7 @@ function buildSidebar() {
   for (const p of PAGES) {
     if (p.g !== g) { g = p.g; nv.append(h('div', { class: 'grp' }, g)); }
     const badge = p.r === 'boards' ? h('span', { class: 'badge' }, BOARDS.length + 1) : p.r === 'pieces' ? h('span', { class: 'badge' }, Object.keys(PIECE_SETS).length) : p.r === 'colors' ? h('span', { class: 'badge' }, SCHEMES.length) : p.r === 'watch' ? h('span', { class: 'badge', id: 'liveBadge', hidden: true }) : null;
-    nv.append(h('a', { href: '#' + p.r, 'data-r': p.r }, ic(p.i), p.t, badge));
+    nv.append(h('a', { href: '#' + p.r, 'data-r': p.r, style: `--ic:${p.c}` }, ic(p.i), p.t, badge));
   }
   side.append(nv);
   side.append(h('div', { class: 'sfoot' }, h('div', { class: 'usercard', id: 'ucard', onclick: () => go('profile') }), h('div', { class: 'pill', id: 'netpill' })));
