@@ -1114,14 +1114,44 @@ function vPuzzles() {
 }
 
 /* ============ COACHES ============ */
+/* ---- coach faces (CC0 illustrations, see THIRD_PARTY.md) + spoken voice (browser speech synthesis) ---- */
+const faceAv = (c, size) => h('div', { class: 'avatar face', ...(size ? { style: `width:${size}px;height:${size}px` } : {}) }, h('img', { src: c.face, alt: c.name, draggable: 'false' }));
+const TTS = 'speechSynthesis' in window;
+const SPOKEN_SQ = { K: 'King', Q: 'Queen', R: 'Rook', B: 'Bishop', N: 'Knight' };
+const chk = (c) => c === '#' ? ', checkmate' : c === '+' ? ', check' : '';
+function speakable(t) {
+  return t.replace(/O-O-O[+#]?/g, 'queen-side castles').replace(/O-O[+#]?/g, 'castles')
+    .replace(/\b([KQRBN])([a-h]?[1-8]?)(x?)([a-h][1-8])([+#]?)/g, (_, p, f, x, sq, c) => `${SPOKEN_SQ[p]} ${x ? 'takes' : 'to'} ${sq.toUpperCase()}${chk(c)}`)
+    .replace(/\b([a-h])x([a-h][1-8])([+#]?)/g, (_, f, sq, c) => `${f.toUpperCase()} pawn takes ${sq.toUpperCase()}${chk(c)}`)
+    .replace(/\b([a-h][1-8])([+#]?)(?![\w])/g, (_, sq, c) => sq.toUpperCase() + chk(c))
+    .replace(/\b[A-E]\d\d\b/g, '').replace(/!!/g, '').replace(/[♔♕♖♗♘♙♚♛♜♝♞♟]/g, '').replace(/[—–]/g, ', ').replace(/\b([A-H])([1-8])\b/g, '$1 $2').replace(/\s+([,.;:!?])/g, '$1').replace(/\s+/g, ' ');
+}
+let voiceList = [];
+if (TTS) { const load = () => { voiceList = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); }; load(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', load); }
+const VF = /samantha|karen|moira|tessa|serena|fiona|victoria|allison|ava|susan|zira|aria|jenny|libby|sonia|female/i, VM = /daniel|alex|fred|oliver|arthur|rishi|tom|guy|ryan|davis|george|\bmale\b/i;
+function pickVoice(c) { // best-sounding English voice of the right gender; each coach gets a different one where possible
+  const want = c.vc.g === 'f' ? VF : VM, fine = (v) => (/natural|neural|enhanced|premium|siri/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : .5);
+  let pool = voiceList.filter(v => want.test(v.name)); if (!pool.length) pool = voiceList;
+  pool = pool.slice().sort((a, b) => fine(b) - fine(a));
+  return pool[Math.min(c.vc.i, pool.length - 1)] || null;
+}
+const voiceOn = () => TTS && ls('coachVoice') !== '0';
+function speak(c, text) {
+  if (!voiceOn() || !text) return; try {
+    const u = new SpeechSynthesisUtterance(speakable(text)); const v = pickVoice(c); if (v) { u.voice = v; u.lang = v.lang; }
+    u.pitch = c.vc.pitch; u.rate = c.vc.rate; speechSynthesis.speak(u);
+  } catch {}
+}
+const stopSpeaking = () => { try { speechSynthesis.cancel(); } catch {} };
+
 const COACHES = [
-  { id: 'mira', name: 'Mira', title: 'Gentle guide', band: 'Beginner', elo: 800, key: 'wN', hints: 99, bot: { name: 'Mira', skill: 0, depth: 3, rand: .12, ms: 300, elo: 800 }, blurb: 'Patient and encouraging. Spots hanging pieces, explains why, and lets you take moves back as often as you like.',
+  { id: 'mira', face: 'coaches/mira.svg', vc: { g: 'f', pitch: 1.1, rate: 1, i: 0 }, name: 'Mira', title: 'Gentle guide', band: 'Beginner', elo: 800, key: 'wN', hints: 99, bot: { name: 'Mira', skill: 0, depth: 3, rand: .12, ms: 300, elo: 800 }, blurb: 'Patient and encouraging. Spots hanging pieces, explains why, and lets you take moves back as often as you like.',
     v: { intro: 'Hi! I’m Mira. Take your time — I’ll tell you how each move looks, and you can always take one back.', brilliant: ['Wow — {m}! A genuinely brilliant idea. Well done!', '{m}! I didn’t expect that sacrifice. Beautiful.'], great: ['{m} — a great find, the only good move here!', 'Nicely spotted: {m} was the key move.'], best: ['{m} is the best move. Lovely!', 'Exactly right — {m}.'], excellent: ['{m} is excellent.', 'Very good move.'], good: ['{m} is fine. Keep it up!', 'Good, solid move.'], book: ['{m} — that’s the opening theory. {o}'], inaccuracy: ['{m} is okay, but {b} was a bit stronger.', 'Not bad, though {b} would be more accurate.'], mistake: ['Hmm, {m} is a mistake. {why}{b} was better. Want to take it back?', 'Careful! {why}{b} was the move. Shall we try again?'], miss: ['You missed a chance there — {b} was strong. Want to try again?'], blunder: ['Oh no, {m} is a blunder. {why}{b} was best. Let’s take it back!', 'Whoops — {why}Try {b} instead?'], hang: 'your {p} on {sq} can be captured. ', mate: 'That allows mate in {n}. ', win: 'You did it! Great game — want to review it together?', lose: 'Good fight! Let’s look at the game and learn from it.', draw: 'A draw — well played!' } },
-  { id: 'viktor', name: 'Viktor', title: 'Tactics drillmaster', band: 'Intermediate', elo: 1600, key: 'wR', hints: 3, bot: { name: 'Viktor', elo: 1600, elo2: 1600 }, blurb: 'Blunt and tactical. Punishes loose pieces, calls out every missed shot, and rations his hints.',
+  { id: 'viktor', face: 'coaches/viktor.svg', vc: { g: 'm', pitch: .85, rate: 1.08, i: 0 }, name: 'Viktor', title: 'Tactics drillmaster', band: 'Intermediate', elo: 1600, key: 'wR', hints: 3, bot: { name: 'Viktor', elo: 1600, elo2: 1600 }, blurb: 'Blunt and tactical. Punishes loose pieces, calls out every missed shot, and rations his hints.',
     v: { intro: 'Viktor. I play sharp, I speak plainly. Hang a piece and I will say so.', brilliant: ['{m}. Brilliant. I’ll allow it.', 'A real sacrifice, {m}. Impressive.'], great: ['{m}. The only move — good.', 'You found {m}. Most don’t.'], best: ['{m}. Correct.', 'Best move. Continue.'], excellent: ['{m}. Acceptable — close to best.'], good: ['{m}. Playable.', 'Fine. Nothing more.'], book: ['{m}. Theory. {o}'], inaccuracy: ['{m} is loose. {b} was sharper.', 'Sloppy. {b} was better.'], mistake: ['{m} is a mistake. {why}{b} was needed. Take it back?'], miss: ['You missed a win. {b}. Look harder.'], blunder: ['{m}?? {why}{b} was the move. Take it back — you know it’s wrong.', 'Blunder. {why}Do not repeat it.'], hang: 'your {p} on {sq} falls. ', mate: 'It allows mate in {n}. ', win: 'You won. Now study how.', lose: 'You lost. Look at the review — see where it went wrong.', draw: 'A draw. You can do better.' } },
-  { id: 'elena', name: 'Elena', title: 'Opening specialist', band: 'Advanced', elo: 1900, key: 'wB', hints: 4, bot: { name: 'Elena', elo: 1900, elo2: 1900 }, blurb: 'Loves theory. Names the opening as you play, tells you the moment you leave book, and explains plans.',
+  { id: 'elena', face: 'coaches/elena.svg', vc: { g: 'f', pitch: .95, rate: .96, i: 1 }, name: 'Elena', title: 'Opening specialist', band: 'Advanced', elo: 1900, key: 'wB', hints: 4, bot: { name: 'Elena', elo: 1900, elo2: 1900 }, blurb: 'Loves theory. Names the opening as you play, tells you the moment you leave book, and explains plans.',
     v: { intro: 'Hello, I’m Elena. I’ll name the openings we reach and tell you when you step out of theory.', brilliant: ['{m}! A brilliant sacrifice — the evaluation holds.', 'Remarkable: {m}. Deep calculation.'], great: ['{m} — the critical move. Well found.'], best: ['{m} is the engine’s first choice. Precise.', 'Best — {m}.'], excellent: ['{m} is excellent, nearly best.'], good: ['{m} is reasonable.', 'A good, solid choice.'], book: ['{m} — still in theory. {o}'], inaccuracy: ['{m} is slightly imprecise; {b} keeps more tension.', 'Slight inaccuracy — {b} is more accurate.'], mistake: ['{m} is a mistake. {why}{b} was required. Retry?'], miss: ['A missed opportunity — {b} gave you a real edge.'], blunder: ['{m} is a serious error. {why}{b} was the move. Take it back?'], hang: 'your {p} on {sq} is lost. ', mate: 'it walks into mate in {n}. ', win: 'A fine win. Let’s review how the opening shaped the game.', lose: 'Tough one. Let’s see whether it was the opening or the middlegame.', draw: 'Drawn. A well-balanced game.' } },
-  { id: 'rex', name: 'Rex', title: 'Master-level sparring', band: 'Expert', elo: 2300, key: 'wQ', hints: 2, bot: { name: 'Rex', elo: 2300, elo2: 2300 }, blurb: 'A strong sparring partner with dry commentary. Almost no hints — but he’ll still tell you where you slipped.',
+  { id: 'rex', face: 'coaches/rex.svg', vc: { g: 'm', pitch: .78, rate: .94, i: 1 }, name: 'Rex', title: 'Master-level sparring', band: 'Expert', elo: 2300, key: 'wQ', hints: 2, bot: { name: 'Rex', elo: 2300, elo2: 2300 }, blurb: 'A strong sparring partner with dry commentary. Almost no hints — but he’ll still tell you where you slipped.',
     v: { intro: 'Rex. I’m strong, so play carefully. I’ll keep my comments short.', brilliant: ['Brilliant. {m}.'], great: ['{m}. Only move. Good.'], best: ['{m}. Best.', 'Correct.'], excellent: ['{m}. Close enough.'], good: ['{m}. Fine.', 'OK.'], book: ['{m}. Book. {o}'], inaccuracy: ['{m}. Inaccurate — {b}.'], mistake: ['{m}. Mistake. {why}{b}. Retry?'], miss: ['Missed it. {b}.'], blunder: ['{m}. Blunder. {why}{b}. Retry?'], hang: 'Loses your {p} on {sq}. ', mate: 'Allows mate in {n}. ', win: 'You beat me. Review it.', lose: 'As expected. Review the game.', draw: 'Draw. Fair.' } },
 ];
 function vCoaches() {
@@ -1129,11 +1159,12 @@ function vCoaches() {
   function draw() {
     box.replaceChildren(h('div', { class: 'cols' },
       h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h2', {}, 'Choose a coach', h('span', { class: 'count' }, COACHES.length)), h('div', { class: 'bots' }, ...COACHES.map(c => h('div', { class: 'bot' + (sel === c ? ' on' : ''), onclick: () => { sel = c; draw(); }, ondblclick: () => start() },
-        h('div', { class: 'avatar' }, h('i', { class: c.key })), h('div', { class: 'bi' }, h('b', {}, c.name + ' · ' + c.title), h('span', {}, c.blurb)), h('div', { class: 'belo' }, c.elo)))))),
+        faceAv(c), h('div', { class: 'bi' }, h('b', {}, c.name + ' · ' + c.title), h('span', {}, c.blurb)), h('div', { class: 'belo' }, c.elo)))))),
       h('div', { class: 'sticky' }, h('div', { class: 'card' }, h('h2', {}, 'Coached game'),
-        h('div', { class: 'row', style: 'margin-top:0' }, h('div', { class: 'avatar', style: 'width:52px;height:52px' }, h('i', { class: sel.key, style: 'width:36px;height:36px' })), h('div', {}, h('div', { style: 'font-size:18px;font-weight:700' }, `${sel.name} · ${sel.elo}`), h('div', { class: 'dim small' }, sel.title))),
+        h('div', { class: 'row', style: 'margin-top:0' }, faceAv(sel, 64), h('div', {}, h('div', { style: 'font-size:18px;font-weight:700' }, `${sel.name} · ${sel.elo}`), h('div', { class: 'dim small' }, sel.title))),
         h('h3', { style: 'margin-top:16px' }, 'You play'), h('div', { class: 'seg' }, ...['white', 'random', 'black'].map(c => h('button', { class: color === c ? 'on' : '', onclick: () => { color = c; draw(); } }, c[0].toUpperCase() + c.slice(1)))),
         h('label', { class: 'toggle', style: 'margin-top:14px' }, h('input', { type: 'checkbox', ...(pause ? { checked: true } : {}), onchange: (e) => { pause = e.target.checked; lsSet('coachPause', pause ? '1' : '0'); } }), h('div', {}, h('b', {}, 'Pause on mistakes'), h('span', {}, 'The coach stops the game after a mistake or blunder and offers a take-back'))),
+        TTS ? h('label', { class: 'toggle', style: 'margin-top:10px' }, h('input', { type: 'checkbox', ...(voiceOn() ? { checked: true } : {}), onchange: (e) => { lsSet('coachVoice', e.target.checked ? '1' : '0'); if (e.target.checked) speak(sel, sel.v.intro); else stopSpeaking(); } }), h('div', {}, h('b', {}, 'Spoken voice'), h('span', {}, 'The coach talks out loud using your device’s text-to-speech voices'))) : '',
         h('div', { class: 'row', style: 'margin-top:18px' }, h('button', { class: 'primary', style: 'flex:1;padding:12px', onclick: () => start() }, 'Start lesson')),
         h('p', { class: 'dim small', style: 'margin:12px 0 0' }, 'After every move your coach checks the position with Stockfish 19 and comments in their own voice: grades like Brilliant or Blunder, hanging pieces, mate threats, opening names. Coaches are scripted personalities driven by the engine’s evaluation.')))));
   }
@@ -1141,9 +1172,10 @@ function vCoaches() {
     const co = sel, mine = (color === 'random' ? (Math.random() < .5 ? 'white' : 'black') : color)[0]; const opp = mine === 'w' ? 'b' : 'w';
     const ui = gameUI({ orientation: mine, clocks: false }); ui.setBars(mine); const setOp = opLine(ui);
     const chess = new Chess(); let over = false, busy = false, waiting = false, token = 0, hints = co.hints, last = null, resigned = false, evB = null, arrows = [];
-    const tally = {}; const log = []; const feed = h('div', { class: 'cfeed' }); const head = h('div', { class: 'chead' }, h('div', { class: 'avatar' }, h('i', { class: co.key })), h('div', {}, h('b', {}, co.name), h('span', {}, co.title)));
+    const tally = {}; const log = []; const feed = h('div', { class: 'cfeed' }); const muteBtn = TTS ? h('button', { class: 'ghost', title: 'Turn the coach’s voice on or off', style: 'margin-left:auto', onclick: () => { lsSet('coachVoice', voiceOn() ? '0' : '1'); if (!voiceOn()) stopSpeaking(); muteBtn.textContent = voiceOn() ? '🔊' : '🔇'; } }, voiceOn() ? '🔊' : '🔇') : '';
+    const head = h('div', { class: 'chead' }, faceAv(co), h('div', {}, h('b', {}, co.name), h('span', {}, co.title)), muteBtn);
     ui.extra.append(h('div', { class: 'card coach', style: 'margin-top:12px' }, head, feed));
-    ui.bars[mine].nm.textContent = ME.name; ui.bars[opp].nm.textContent = co.name; ui.bars[opp].rt.textContent = 'Coach · ' + co.elo; ui.bars[opp].av.className = 'av ' + opp + co.key[1]; ui.bars[mine].rt.textContent = '';
+    ui.bars[mine].nm.textContent = ME.name; ui.bars[opp].nm.textContent = co.name; ui.bars[opp].rt.textContent = 'Coach · ' + co.elo; ui.bars[opp].av.className = 'av'; ui.bars[opp].av.style.backgroundImage = `url(${co.face})`; ui.bars[opp].av.style.backgroundSize = 'cover'; ui.bars[mine].rt.textContent = '';
     let saved = false;
     const saveOnce = (abandon) => {
       if (saved) return; const n = chess.history().length; if (abandon && n < 4) return; saved = true;
@@ -1151,9 +1183,9 @@ function vCoaches() {
       if (abandon) { result = '*'; reason = 'Unfinished'; } else if (resigned) { result = mw ? '0-1' : '1-0'; reason = 'Resigned'; } else if (chess.isCheckmate()) { result = chess.turn() === 'w' ? '0-1' : '1-0'; reason = 'Checkmate'; } else reason = chess.isStalemate() ? 'Stalemate' : 'Draw';
       recordGame({ kind: 'coach', w: mw ? ME.name : cn, b: mw ? cn : ME.name, result, reason, sans: chess.history(), tcl: 'Lesson' });
     };
-    cleanups.push(() => { if (!over) saveOnce(true); token++; over = true; });
+    cleanups.push(() => { stopSpeaking(); if (!over) saveOnce(true); token++; over = true; });
     const pick = (a, vars) => a[Math.floor(Math.random() * a.length)].replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
-    function say(text, o = {}) { log.forEach(e => delete e.btns); log.push({ text, ...o }); draw(); }
+    function say(text, o = {}) { log.forEach(e => delete e.btns); log.push({ text, ...o }); draw(); if (!o.silent) { stopSpeaking(); speak(co, text); } }
     function draw() {
       feed.replaceChildren(...log.slice(-12).map((e, i, a) => h('div', { class: 'cmsg' + (i === a.length - 1 ? ' last' : '') }, e.cls ? h('b', { class: 'rv-badge', style: 'background:' + CLSM[e.cls].color }, CLSM[e.cls].sym) : '', h('div', {}, e.text, e.btns ? h('div', { class: 'row', style: 'margin-top:8px' }, ...e.btns) : ''))));
       feed.scrollTop = feed.scrollHeight;
