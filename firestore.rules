@@ -1,0 +1,74 @@
+rules_version = '2';
+// Rookery security rules. Everything requires a signed-in user (guests count — they are anonymous accounts).
+// NOTE: ratings are computed in the browser. These rules bound how far a rating can move per write, but
+// without Cloud Functions (paid plan) a determined cheater can still tamper with their own rating.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+
+    function validRatings(r) {
+      return r.keys().hasAll(['bullet', 'blitz', 'rapid', 'classical'])
+        && r.bullet is number && r.bullet >= 100 && r.bullet <= 4000
+        && r.blitz is number && r.blitz >= 100 && r.blitz <= 4000
+        && r.rapid is number && r.rapid >= 100 && r.rapid <= 4000
+        && r.classical is number && r.classical >= 100 && r.classical <= 4000;
+    }
+    function validProfile(d) {
+      return d.name is string && d.name.size() >= 3 && d.name.size() <= 18
+        && d.name.matches('^[A-Za-z0-9_-]+$')
+        && validRatings(d.ratings)
+        && d.stats.w is number && d.stats.l is number && d.stats.d is number;
+    }
+    function step(a, b) { return (a - b) <= 450 && (b - a) <= 450; } // max rating change per write
+    function smallSteps(n, o) {
+      return step(n.ratings.bullet, o.ratings.bullet) && step(n.ratings.blitz, o.ratings.blitz)
+        && step(n.ratings.rapid, o.ratings.rapid) && step(n.ratings.classical, o.ratings.classical);
+    }
+
+    // public profile: name, ratings, stats
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create: if isOwner(uid) && validProfile(request.resource.data)
+        && request.resource.data.ratings.bullet == 600 && request.resource.data.ratings.blitz == 600
+        && request.resource.data.ratings.rapid == 600 && request.resource.data.ratings.classical == 600;
+      allow update: if isOwner(uid) && validProfile(request.resource.data) && smallSteps(request.resource.data, resource.data);
+      allow delete: if false;
+
+      // finished games + private settings/progress: owner only
+      match /games/{gid} { allow read, write: if isOwner(uid); }
+      match /private/{doc} { allow read, write: if isOwner(uid); }
+    }
+
+    // unique usernames (document id = lower-case name)
+    match /usernames/{name} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && name.matches('^[a-z0-9_-]{3,16}$');
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // who is online / looking for a game
+    match /presence/{uid} {
+      allow read: if signedIn();
+      allow write: if isOwner(uid);
+    }
+
+    // direct messages (game offers) to one player
+    match /inbox/{uid}/msgs/{id} {
+      allow create: if signedIn() && request.resource.data.from == request.auth.uid;
+      allow read, delete: if isOwner(uid);
+    }
+
+    // live games: latest state doc (players only) + a log of moves/chat
+    match /games/{gid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid in request.resource.data.p;
+      allow update: if signedIn() && request.auth.uid in resource.data.p;
+      match /msgs/{id} {
+        allow read: if signedIn();
+        allow create: if signedIn() && request.resource.data.from == request.auth.uid;
+      }
+    }
+  }
+}
