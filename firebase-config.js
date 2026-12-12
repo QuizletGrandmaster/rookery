@@ -5,12 +5,12 @@
 // Leave the placeholders as they are to run Rookery in local "demo mode" (no accounts, data stays in the
 // browser, multiplayer works only between tabs of the same browser).
 export const firebaseConfig = {
-  apiKey: 'YOUR_API_KEY',
-  authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-  projectId: 'YOUR_PROJECT_ID',
-  storageBucket: 'YOUR_PROJECT_ID.appspot.com',
-  messagingSenderId: 'YOUR_SENDER_ID',
-  appId: 'YOUR_APP_ID',
+  apiKey: 'AIzaSyBb7-R7ga2W9JjbDoIcttINbfpMwn66aFQ',
+  authDomain: 'rookery-fce06.firebaseapp.com',
+  projectId: 'rookery-fce06',
+  storageBucket: 'rookery-fce06.firebasestorage.app',
+  messagingSenderId: '1043862447913',
+  appId: '1:1043862447913:web:9eec8d6e48a2f34c877938',
 };
 
 // Developer option: talk to the local Firebase Emulator Suite instead of the real project.
