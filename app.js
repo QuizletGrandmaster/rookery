@@ -345,7 +345,7 @@ function finish(g, result, reason, quiet) {
         ME.ratings[g.cat] = r1; ME.rd[g.cat] = gl.rd; ME.last[g.cat] = Date.now(); const d = r1 - r0; g.ratingChange = { w: 0, b: 0, [g.role]: d };
         g.ratingChange[g.role === 'w' ? 'b' : 'w'] = -d;
       }
-      pushHist({ id: g.id, w: g.w.name + ' (' + g.w.rating + ')', b: g.b.name + ' (' + g.b.rating + ')', result, reason, sans: g.sans, time: g.time, inc: g.inc, rated: g.rated, kind: 'online', date: Date.now() });
+      pushHist({ id: g.id, w: g.w.name + ' (' + g.w.rating + ')', b: g.b.name + ' (' + g.b.rating + ')', result, reason, sans: g.sans, time: g.time, inc: g.inc, rated: g.rated, kind: 'online', me: g.role, date: Date.now() });
     }
     setPresGame(); heartbeat();
   }
@@ -378,6 +378,7 @@ const IC = {
   play: '<polygon points="6 4 20 12 6 20 6 4"/>', cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/>',
   eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>', activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
   grid: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
+  trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
   crown: '<path d="M3 18h18l-2-10-4 4-3-7-3 7-4-4z"/><line x1="4" y1="21" x2="20" y2="21"/>',
   sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
   user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>', clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
@@ -391,6 +392,7 @@ function ic(n) { const t = document.createElement('template'); t.innerHTML = `<s
 const PAGES = [
   { g: 'Play', r: 'play', c: '#43a047', t: 'Play online', d: 'Find an opponent or accept a challenge', i: 'play', kw: 'lobby multiplayer pair seek' },
   { g: 'Play', r: 'computer', c: '#5c6bc0', t: 'Play computer', d: 'Practice against the engine', i: 'cpu', kw: 'bot engine ai stockfish' },
+  { g: 'Play', r: 'leaderboard', c: '#ffb300', t: 'Leaderboard', d: 'The top-rated players in every game mode', i: 'trophy', kw: 'ranking top elo rating players global best' },
   { g: 'Play', r: 'watch', c: '#e53935', t: 'Watch live', d: 'Spectate games in progress', i: 'eye', kw: 'spectate tv' },
   { g: 'Learn', r: 'puzzles', c: '#f59e0b', t: 'Puzzles', d: 'Solve tactics, climb the puzzle rating, race in Rush', i: 'puzzle', kw: 'tactics training rush rated theme mate fork pin' },
   { g: 'Learn', r: 'coaches', c: '#8e24aa', t: 'Coaches', d: 'Play a game with a coach who explains your moves', i: 'coach', kw: 'lesson teacher hints take back feedback explain learn' },
@@ -420,7 +422,7 @@ function go(p = 'play', arg, fromHash) {
   const pg = PAGES.find(x => x.r === p);
   $('#ptitle').textContent = p === 'game' ? 'Game' : pg ? pg.t : 'Rookery'; $('#psub').textContent = p === 'game' ? (G && G.role ? `${tcName(G.time, G.inc)} · ${G.rated ? 'Rated' : 'Casual'}` : 'Spectating') : pg ? pg.d : '';
   view.replaceChildren(); $('#modal').hidden = true;
-  ({ play: vHome, game: vGame, computer: vComputer, analysis: vAnalysis, openings: vOpenings, puzzles: vPuzzles, coaches: vCoaches, watch: vWatch, boards: () => vThemes('boards'), pieces: () => vThemes('pieces'), colors: () => vThemes('colors'), options: () => vThemes('options'), profile: vUser, history: vHistory }[p] || vHome)(arg);
+  ({ play: vHome, game: vGame, computer: vComputer, analysis: vAnalysis, openings: vOpenings, puzzles: vPuzzles, coaches: vCoaches, watch: vWatch, leaderboard: vLeaderboard, boards: () => vThemes('boards'), pieces: () => vThemes('pieces'), colors: () => vThemes('colors'), options: () => vThemes('options'), profile: vUser, history: vHistory }[p] || vHome)(arg);
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', () => { if (navLock) { navLock = false; return; } const p = ALIAS[location.hash.slice(1)] || location.hash.slice(1); if (PAGES.some(x => x.r === p)) go(p, undefined, true); });
@@ -649,19 +651,48 @@ function vUser() {
       h('div', { class: 'row', style: 'gap:22px' }, h('span', { class: 'res-win' }, `${st.w} won`), h('span', { class: 'dim' }, `${st.d} drawn`), h('span', { class: 'res-loss' }, `${st.l} lost`))),
     h('p', { class: 'dim small' }, 'Ratings and history are stored in this browser only.')));
 }
-const HF = { v: 'all' };
+/* ============ LEADERBOARD ============ */
+const LB = { cat: 'blitz' };
+async function vLeaderboard() {
+  const box = h('div', { class: 'stack', style: 'max-width:760px' }); view.append(box);
+  const cats = ['bullet', 'blitz', 'rapid', 'classical'];
+  const tabs = () => h('div', { class: 'seg' }, ...cats.map(c => h('button', { class: LB.cat === c ? 'on' : '', onclick: () => { LB.cat = c; draw(); } }, ic(TCG.find(t => t[0].toLowerCase() === c)[1]), ' ' + c[0].toUpperCase() + c.slice(1))));
+  async function draw() {
+    const cat = LB.cat; box.replaceChildren(h('div', { class: 'card' }, tabs(), h('p', { class: 'dim', style: 'margin-top:14px' }, 'Loading…')));
+    let rows; try { rows = await BE.topPlayers(cat, 100); } catch (e) { return box.replaceChildren(h('div', { class: 'card' }, tabs(), h('p', { class: 'dim', style: 'margin-top:14px' }, 'Could not load the leaderboard: ' + (e.message || e)))); }
+    if (LB.cat !== cat || !view.contains(box)) return;
+    const me = isCloud ? CLOUD.uid : null, own = rows.findIndex(r => r.uid === me);
+    const body = !isCloud ? h('div', { class: 'status', style: 'margin-top:14px' }, 'The global leaderboard needs an online account — you are in demo mode, so only this device exists. Set up Firebase (see the README) to share rankings.')
+      : !rows.length ? h('p', { class: 'dim', style: 'margin-top:14px' }, 'Nobody has a rated ' + cat + ' game yet. Play a rated game to claim the first place!')
+      : h('table', { style: 'margin-top:10px' }, h('tr', {}, ...['#', 'Player', 'Rating', 'Record'].map(x => h('th', {}, x))),
+        ...rows.map((r, i) => h('tr', { style: r.uid === me ? 'background:var(--surface2);font-weight:700' : '' }, h('td', { class: 'dim' }, i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1), h('td', {}, r.name, r.uid === me ? h('span', { class: 'tag a', style: 'margin-left:8px' }, 'You') : ''), h('td', {}, h('b', {}, r.rating), r.prov ? h('span', { class: 'dim', title: 'Provisional — few games or a long break', style: 'margin-left:3px' }, '?') : ''), h('td', { class: 'dim' }, `${r.w}W ${r.d}D ${r.l}L`))));
+    box.replaceChildren(h('div', { class: 'card' }, tabs(), body,
+      own < 0 && isCloud && ME.last[cat] ? h('p', { class: 'dim small', style: 'margin-top:12px' }, `You are not in the top ${rows.length} — your ${cat} rating is ${ME.ratings[cat]}.`) : '',
+      h('p', { class: 'dim small', style: 'margin-top:12px' }, 'Only players who have finished a rated game in this mode are listed. A “?” marks a provisional rating (still settling).')));
+  }
+  draw();
+}
+const HF = { v: 'all', s: 'recent', d: 'desc' };
 function vHistory() {
   const box = h('div'); view.append(box);
   const kindOf = (g) => g.kind || 'online'; let arm = false;
   function draw() {
     const hist = ME.hist; const counts = { all: hist.length, online: 0, bot: 0, coach: 0 }; hist.forEach(g => counts[kindOf(g)]++);
     if (!hist.length) return box.replaceChildren(h('div', { class: 'empty card' }, h('b', {}, 'No games yet'), 'Games you finish online, against the bots and with coaches are saved here automatically, ready to review.', h('div', { class: 'row', style: 'justify-content:center' }, h('button', { class: 'primary', onclick: () => go('play') }, 'Play online'), h('button', { onclick: () => go('computer') }, 'Play a bot'), h('button', { onclick: () => go('coaches') }, 'Try a coach'))));
-    const list = hist.filter(g => HF.v === 'all' || kindOf(g) === HF.v);
+    const SORTS = [['recent', 'Most recent'], ['brill', 'Brilliant moves'], ['acc', 'Accuracy'], ['elo', 'Estimated Elo']];
+    const val = (g) => { if (HF.s === 'recent') return g.date || 0; const r = g.rv; if (!r) return null; const w = mySide(g) === 'w'; return HF.s === 'brill' ? (w ? r.bw : r.bb) : HF.s === 'acc' ? (w ? r.aw : r.ab) : (w ? r.ew : r.eb); };
+    const sg = HF.d === 'desc' ? -1 : 1;
+    const list = hist.filter(g => HF.v === 'all' || kindOf(g) === HF.v).sort((a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return (b.date || 0) - (a.date || 0); if (x == null) return 1; if (y == null) return -1; return (x - y) * sg || (b.date || 0) - (a.date || 0); }); // unreviewed games always sink to the bottom
+    const sorter = h('div', { class: 'row', style: 'margin:0 0 12px;align-items:center;gap:8px' }, h('span', { class: 'dim small' }, 'Sort by'),
+      h('select', { onchange: (e) => { HF.s = e.target.value; HF.d = 'desc'; draw(); } }, ...SORTS.map(([v, l]) => h('option', { value: v, selected: HF.s === v }, l))),
+      h('button', { title: 'Reverse the order', onclick: () => { HF.d = HF.d === 'desc' ? 'asc' : 'desc'; draw(); } }, HF.d === 'desc' ? '↓ High to low' : '↑ Low to high'),
+      HF.s !== 'recent' ? h('span', { class: 'dim small' }, `${list.filter(g => g.rv).length} of ${list.length} reviewed — unreviewed games stay at the bottom`) : '');
+    const rvCell = (g) => { const r = g.rv; if (!r) return h('span', { class: 'dim' }, '—'); const w = mySide(g) === 'w'; const a = w ? r.aw : r.ab, e = w ? r.ew : r.eb, b = w ? r.bw : r.bb; return h('span', { style: 'white-space:nowrap' }, h('b', {}, a.toFixed(1) + '%'), h('span', { class: 'dim' }, e ? ` · ~${e}` : ''), b ? h('span', { style: 'color:#1baca6;font-weight:700' }, ` · ${b}!!`) : ''); };
     const near = hist.length >= HCAP * .9 ? h('div', { class: 'status', style: 'margin-bottom:12px' }, `${hist.length.toLocaleString()} / ${HCAP.toLocaleString()} games saved — once full, the oldest are removed. `, h('a', { href: '#history', onclick: (e) => { e.preventDefault(); showBackup('Export backup', 'Save this as a .json file so nothing is lost.'); } }, 'Save a backup')) : '';
     const tabs = h('div', { class: 'seg', style: 'margin-bottom:12px' }, ...[['all', 'All'], ['online', 'Online'], ['bot', 'Bots'], ['coach', 'Coaches']].map(([v, l]) => h('button', { class: HF.v === v ? 'on' : '', onclick: () => { HF.v = v; draw(); } }, `${l} · ${counts[v]}`)));
     const KL = { online: 'Online', bot: 'Bot', coach: 'Coach' };
-    box.replaceChildren(h('div', { class: 'card' }, near, tabs, list.length ? h('table', {}, h('tr', {}, ...['White', 'Black', 'Result', 'Type', 'Time', 'How', 'Date', ''].map(x => h('th', {}, x))),
-      ...list.map(g => h('tr', {}, h('td', {}, g.w), h('td', {}, g.b), h('td', {}, h('b', {}, g.result)), h('td', {}, h('span', { class: 'tag ' + (kindOf(g) === 'online' && g.rated ? 'a' : '') }, KL[kindOf(g)] + (kindOf(g) === 'online' && g.rated ? ' · Rated' : ''))), h('td', {}, h('span', { class: 'tag' }, g.tcl || tcName(g.time, g.inc))), h('td', { class: 'dim' }, g.reason), h('td', { class: 'dim' }, new Date(g.date).toLocaleDateString()),
+    box.replaceChildren(h('div', { class: 'card' }, near, tabs, sorter, list.length ? h('table', {}, h('tr', {}, ...['White', 'Black', 'Result', 'Type', 'Time', 'How', 'Your review', 'Date', ''].map(x => h('th', {}, x))),
+      ...list.map(g => h('tr', {}, h('td', {}, g.w), h('td', {}, g.b), h('td', {}, h('b', {}, g.result)), h('td', {}, h('span', { class: 'tag ' + (kindOf(g) === 'online' && g.rated ? 'a' : '') }, KL[kindOf(g)] + (kindOf(g) === 'online' && g.rated ? ' · Rated' : ''))), h('td', {}, h('span', { class: 'tag' }, g.tcl || tcName(g.time, g.inc))), h('td', { class: 'dim' }, g.reason), h('td', {}, rvCell(g)), h('td', { class: 'dim' }, new Date(g.date).toLocaleDateString()),
         h('td', { style: 'white-space:nowrap' }, h('button', { onclick: () => { wantReview = true; go('analysis', pgnOf(g.sans)); } }, 'Review'), ' ', h('button', { title: 'Show PGN', onclick: () => showText('PGN', pgnOf(g.sans, { White: g.w, Black: g.b, Result: g.result })) }, 'PGN'), ' ', h('button', { title: 'Delete this game', onclick: () => { ME.hist = ME.hist.filter(x => x !== g); BE.deleteGames([g.id]); saveMe(); draw(); } }, '✕'))))) : h('div', { class: 'dim', style: 'padding:14px 4px' }, 'No games of this type yet.'),
       h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { onclick: () => { if (!arm) { arm = true; draw(); return; } arm = false; BE.deleteGames(list.map(g => g.id)); ME.hist = ME.hist.filter(g => !list.includes(g)); saveMe(); draw(); } }, arm ? `Click again to delete ${list.length}` : (HF.v === 'all' ? 'Clear all games' : 'Clear these games')), ...(isCloud ? [h('button', { onclick: () => showBackup('Export games', 'A JSON copy of your profile and the latest games loaded from your account.') }, 'Export'), h('span', { class: 'dim small' }, 'Saved to your account — available on every device.')] : [h('button', { onclick: () => showBackup('Export backup', 'Save this as a .json file to keep a backup or move to another device.') }, 'Backup'), h('button', { onclick: restoreDialog }, 'Restore'), h('span', { class: 'dim small' }, `Demo mode: saved in this browser only (up to ${HCAP.toLocaleString()} games).`)]))));
   }
@@ -766,7 +797,7 @@ function vComputer() {
       else if (resigned) { result = mw ? '0-1' : '1-0'; reason = 'Resigned'; }
       else if (chess.isCheckmate()) { result = chess.turn() === 'w' ? '0-1' : '1-0'; reason = 'Checkmate'; }
       else if (chess.isStalemate()) reason = 'Stalemate'; else if (chess.isThreefoldRepetition()) reason = 'Repetition'; else if (chess.isInsufficientMaterial()) reason = 'Insufficient material'; else reason = '50-move rule';
-      recordGame({ kind: 'bot', w: mw ? me : botName, b: mw ? botName : me, result, reason, sans: chess.history(), tcl: T ? `${T.m}+${T.inc}` : 'Untimed' });
+      recordGame({ kind: 'bot', me: mw ? 'w' : 'b', w: mw ? me : botName, b: mw ? botName : me, result, reason, sans: chess.history(), tcl: T ? `${T.m}+${T.inc}` : 'Untimed' });
     };
     let evBar = null, evFen = '', evTok = 0;
     if (S.evalbar) { evBar = evalBarEl(); const bw = ui.board.el.parentElement, gr = bw.parentElement; gr.style.gridTemplateColumns = 'auto auto minmax(280px,360px)'; gr.insertBefore(h('div', { class: 'evalcol' }, evBar), bw); }
@@ -912,7 +943,28 @@ async function reviewGame(sans, onProg, cancelled) {
   }
   const acc = {}, counts = { w: {}, b: {} };
   for (const c of ['w', 'b']) { const m = cls.filter(x => x.col === c); acc[c] = m.length ? m.reduce((a, x) => a + x.acc, 0) / m.length : 100; for (const k of CLS) counts[c][k[0]] = m.filter(x => x.t === k[0]).length; }
-  return { ev, cls, acc, counts, opening: bk.opening, bookPlies: bk.bookPlies };
+  // centipawn loss, game phases and an estimated Elo
+  const cpOf = (e) => { const l = e.lines && e.lines[0]; if (!l) return e.wp >= 99 ? 1000 : e.wp <= 1 ? -1000 : 0; return l.mate != null ? (l.mate > 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, l.cp || 0)); };
+  cls.forEach((c, i) => { const sg = c.col === 'w' ? 1 : -1; c.cpl = Math.min(500, Math.max(0, sg * (cpOf(ev[i]) - cpOf(ev[i + 1])))); });
+  const npm = (fen) => { let t = 0; for (const ch of fen.split(' ')[0]) { const v = { n: 3, b: 3, r: 5, q: 9 }[ch.toLowerCase()]; if (v) t += v; } return t; };
+  let endAt = n; for (let i = 20; i < n; i++) if (npm(rp.fens[i]) <= 26) { endAt = i; break; }
+  const phase = (i) => i < Math.min(20, endAt) ? 0 : i < endAt ? 1 : 2;
+  const ph = { w: [null, null, null], b: [null, null, null] }, elo = { w: null, b: null };
+  for (const c of ['w', 'b']) {
+    for (let k = 0; k < 3; k++) { const m = cls.filter((x, i) => x.col === c && phase(i) === k); if (m.length) ph[c][k] = +(m.reduce((a, x) => a + x.acc, 0) / m.length).toFixed(1); }
+    const all = cls.filter(x => x.col === c), nb = all.filter(x => x.t !== 'book'), use = nb.length >= 4 ? nb : all;
+    if (use.length >= 4) { const acpl = use.reduce((a, x) => a + x.cpl, 0) / use.length; const wt = Math.min(1, use.length / 24); elo[c] = Math.max(100, Math.min(3200, Math.round((wt * 3100 * Math.exp(-0.01 * acpl) + (1 - wt) * 1400) / 10) * 10)); } // short games are pulled toward 1400 — too little evidence
+  }
+  return { ev, cls, acc, counts, ph, elo, opening: bk.opening, bookPlies: bk.bookPlies };
+}
+/* ---- saving a review summary on the matching game in history ---- */
+const nameOf = (x) => String(x || '').replace(/ \(.*$/, '');
+const mySide = (g) => g.me || (nameOf(g.b) === ME.name && nameOf(g.w) !== ME.name ? 'b' : 'w');
+function saveReviewSummary(sans, res) {
+  const key = sans.join(' '); const g = ME.hist.find(x => x.sans && x.sans.join(' ') === key); if (!g) return;
+  const r1 = (v) => +v.toFixed(1);
+  g.rv = { aw: r1(res.acc.w), ab: r1(res.acc.b), ew: res.elo.w, eb: res.elo.b, bw: res.counts.w.brilliant || 0, bb: res.counts.b.brilliant || 0, pw: res.ph.w, pb: res.ph.b };
+  if (isCloud) BE.addGame(g); saveMe();
 }
 function evalBarEl() { return h('div', { class: 'evalbar' }, h('div', { style: 'height:50%' }), h('span', {}, '0.0')); }
 function setEvalBar(bar, wp, txt) {
@@ -949,7 +1001,7 @@ function vAnalysis(pgn) {
     if (sans.length < 2) return toast('Play or load a few moves first');
     const my = ++rvTok, snap = sans.slice(); busy = true; prog = 0; review = null; drawPanel();
     const res = await reviewGame(snap, (i, n) => { if (my === rvTok) { prog = i / n; drawPanel(); } }, () => my !== rvTok);
-    if (my !== rvTok || !res) return; busy = false; review = res; ply = Math.min(ply, sans.length); render();
+    if (my !== rvTok || !res) return; busy = false; review = res; saveReviewSummary(snap, res); ply = Math.min(ply, sans.length); render();
   }
   const marks = () => review ? review.cls.map(c => CLSM[c.t]) : null;
   function graph() {
@@ -963,9 +1015,11 @@ function vAnalysis(pgn) {
     if (!review) { rvBox.replaceChildren(h('h2', {}, 'Game review'), h('p', { class: 'dim small', style: 'margin:6px 0 10px' }, 'Grades every move like Chess.com — Book (from a real opening database), Brilliant, Great, Best, Mistake, Blunder and more — with accuracy for both sides and an evaluation graph.'), h('button', { class: 'primary', style: 'width:100%;padding:11px', disabled: sans.length < 2, onclick: runReview }, sans.length < 2 ? 'Load or play a game first' : 'Start review')); return; }
     const row = (k) => { const m = CLSM[k], a = review.counts.w[k], b = review.counts.b[k]; return [h('div', { style: 'display:flex;align-items:center;gap:8px' }, h('b', { class: 'rv-badge', style: 'background:' + m.color + ';margin:0' }, m.sym), m.label), h('div', { class: 'n' + (a ? '' : ' z') }, a), h('div', { class: 'n' + (b ? '' : ' z') }, b)]; };
     rvBox.replaceChildren(h('h2', {}, 'Game review'), h('div', { class: 'acc', style: 'margin-top:8px' }, h('div', {}, h('b', {}, review.acc.w.toFixed(1)), h('span', {}, 'White accuracy')), h('div', {}, h('b', {}, review.acc.b.toFixed(1)), h('span', {}, 'Black accuracy'))),
+      h('div', { class: 'acc', style: 'margin:-2px 0 12px' }, h('div', {}, h('b', {}, review.elo.w ? '~' + review.elo.w : '—'), h('span', {}, 'White est. Elo')), h('div', {}, h('b', {}, review.elo.b ? '~' + review.elo.b : '—'), h('span', {}, 'Black est. Elo'))),
+      h('div', { class: 'cls', style: 'margin-bottom:12px' }, h('span', { class: 'h', style: 'text-align:left' }, 'Accuracy by phase'), h('span', { class: 'h' }, 'W'), h('span', { class: 'h' }, 'B'), ...['Opening', 'Middlegame', 'Endgame'].flatMap((nm, k) => [h('div', {}, nm), h('div', { class: 'n' + (review.ph.w[k] == null ? ' z' : '') }, review.ph.w[k] == null ? '—' : review.ph.w[k].toFixed(0)), h('div', { class: 'n' + (review.ph.b[k] == null ? ' z' : '') }, review.ph.b[k] == null ? '—' : review.ph.b[k].toFixed(0))])),
       graph(), h('div', { class: 'cls', style: 'margin-top:12px' }, h('span'), h('span', { class: 'h' }, 'W'), h('span', { class: 'h' }, 'B'), ...CLS.flatMap(c => row(c[0]))),
       review.opening ? h('div', { class: 'small', style: 'margin-top:10px' }, h('b', {}, review.opening.eco), ' ' + review.opening.name, h('span', { class: 'dim' }, ` · book through move ${Math.ceil(review.bookPlies / 2)}`)) : '',
-      h('div', { class: 'small dim', style: 'margin-top:6px' }, 'Book moves come from the lichess ECO opening database; other grades use win-probability swings from Stockfish 19 at a quick depth.'),
+      h('div', { class: 'small dim', style: 'margin-top:6px' }, 'Book moves come from the lichess ECO opening database; other grades use win-probability swings from Stockfish 19 at a quick depth. Estimated Elo comes from your average centipawn loss (excluding book moves) — a rough guide, not a rating; it needs at least 4 moves, and short games are pulled toward 1400 because there is little evidence. Opening = first 10 moves, endgame starts once most pieces are traded.'),
       h('div', { class: 'row' }, h('button', { onclick: runReview }, 'Re-run')));
   }
   function showReview() {
@@ -1181,7 +1235,7 @@ function vCoaches() {
       if (saved) return; const n = chess.history().length; if (abandon && n < 4) return; saved = true;
       const mw = mine === 'w', cn = `${co.name} (Coach ${co.elo})`; let result = '1/2-1/2', reason = 'Draw';
       if (abandon) { result = '*'; reason = 'Unfinished'; } else if (resigned) { result = mw ? '0-1' : '1-0'; reason = 'Resigned'; } else if (chess.isCheckmate()) { result = chess.turn() === 'w' ? '0-1' : '1-0'; reason = 'Checkmate'; } else reason = chess.isStalemate() ? 'Stalemate' : 'Draw';
-      recordGame({ kind: 'coach', w: mw ? ME.name : cn, b: mw ? cn : ME.name, result, reason, sans: chess.history(), tcl: 'Lesson' });
+      recordGame({ kind: 'coach', me: mw ? 'w' : 'b', w: mw ? ME.name : cn, b: mw ? cn : ME.name, result, reason, sans: chess.history(), tcl: 'Lesson' });
     };
     cleanups.push(() => { stopSpeaking(); if (!over) saveOnce(true); token++; over = true; });
     const pick = (a, vars) => a[Math.floor(Math.random() * a.length)].replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');

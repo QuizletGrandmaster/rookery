@@ -82,7 +82,8 @@ service cloud.firestore {
           && request.resource.data.keys().hasAll(['id', 'sans', 'result', 'date'])
           && request.resource.data.sans is list && request.resource.data.sans.size() <= 700
           && request.resource.data.result in ['1-0', '0-1', '1/2-1/2', '*']
-          && request.resource.data.id == gid;
+          && request.resource.data.id == gid
+          && request.resource.data.size() <= 24;
         allow delete: if isOwner(uid);
       }
       // settings, puzzle and opening progress: owner only, strings under 200 KB each

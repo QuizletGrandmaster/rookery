@@ -7,7 +7,7 @@ const matches = (data, filters) => filters.every(([f, op, v]) => { const x = f.s
 function evalTarget(t, db) {
   if (t.kind === 'doc') return db[t.path] ? [snapDoc(t.path, db[t.path])] : [];
   let r = Object.keys(db).filter(p => inColl(p, t.path)).map(p => ({ p, d: db[p] })).filter(x => matches(x.d, t.filters || []));
-  for (const [f, dir] of (t.orders || []).slice().reverse()) r.sort((a, b) => { const x = a.d[f], y = b.d[f]; return (x > y ? 1 : x < y ? -1 : 0) * (dir === 'desc' ? -1 : 1); });
+  for (const [f, dir] of (t.orders || []).slice().reverse()) r.sort((a, b) => { const gv = (o) => f.split('.').reduce((q, k) => q && q[k], o), x = gv(a.d), y = gv(b.d); return (x > y ? 1 : x < y ? -1 : 0) * (dir === 'desc' ? -1 : 1); });
   if (t.lim) r = r.slice(0, t.lim); return r.map(x => snapDoc(x.p, x.d));
 }
 function fireAll() { const db = load(); subs.forEach(s => s(db)); }

@@ -81,6 +81,12 @@ export async function flushNow() {
   } catch (e) { console.warn('cloud save failed', e); keys.forEach(k => dirty.add(k)); timer = setTimeout(flushNow, 8000); }
 }
 export async function addGame(entry) { if (state.mode !== 'cloud') return; try { await F.setDoc(F.doc(db, 'users', user.uid, 'games', String(entry.id)), clean(entry)); } catch (e) { console.warn('could not save game', e); } }
+export async function topPlayers(cat, n = 100) { // global leaderboard for one time-control category
+  if (state.mode !== 'cloud') return [];
+  const q = F.query(F.collection(db, 'users'), F.orderBy('ratings.' + cat, 'desc'), F.limit(n * 2));
+  const out = []; for (const d of (await F.getDocs(q)).docs) { const x = d.data(); if (!x.last || !x.last[cat] || !x.name) continue; out.push({ uid: d.id, name: x.name, rating: Math.round(x.ratings[cat]), prov: (x.rd && x.rd[cat] || 350) > 110, w: x.stats.w, d: x.stats.d, l: x.stats.l }); if (out.length >= n) break; }
+  return out;
+}
 export async function deleteGames(ids) { if (state.mode !== 'cloud') return; for (const id of ids) { try { await F.deleteDoc(F.doc(db, 'users', user.uid, 'games', String(id))); } catch {} } }
 
 /* ------------------------------------------------------------------ usernames */
