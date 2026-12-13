@@ -966,13 +966,15 @@ async function reviewGame(sans, onProg, cancelled) {
     if ((t === 'best' || t === 'excellent' || t === 'great') && loss <= 2 && before < 88 && after >= 45 && isSacrifice(rp.fens[i], mv)) t = 'brilliant';
     if (i < bk.bookPlies) t = 'book';
     if ((t === 'mistake' || t === 'blunder') && i > 0 && cls[i - 1].loss >= 10 && before >= 65) t = 'miss';
-    cls.push({ why: t === 'brilliant' ? explainBrilliant(rp.fens[i], mv.san, ev[i + 1], col) : t === 'great' && second ? `The only move that keeps the advantage — the next best option (${(() => { try { return new Chess(rp.fens[i]).move({ from: second.move.slice(0, 2), to: second.move.slice(2, 4), promotion: second.move[4] }).san; } catch { return second.move; } })()}) would cut your winning chances by about ${Math.round(gap)}%.` : '', t, loss, acc: Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669)), bestMove: ev[i].lines[0] && ev[i].lines[0].move, col });
+    cls.push({ why: t === 'brilliant' ? explainBrilliant(rp.fens[i], mv.san, ev[i + 1], col) : t === 'great' && second ? `The only move that keeps the advantage — the next best option (${(() => { try { return new Chess(rp.fens[i]).move({ from: second.move.slice(0, 2), to: second.move.slice(2, 4), promotion: second.move[4] }).san; } catch { return second.move; } })()}) would cut your winning chances by about ${Math.round(gap)}%.` : '', t, loss, before, acc: Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669)), bestMove: ev[i].lines[0] && ev[i].lines[0].move, col });
   }
   const acc = {}, counts = { w: {}, b: {} };
   for (const c of ['w', 'b']) { const m = cls.filter(x => x.col === c); acc[c] = m.length ? m.reduce((a, x) => a + x.acc, 0) / m.length : 100; for (const k of CLS) counts[c][k[0]] = m.filter(x => x.t === k[0]).length; }
   // centipawn loss, game phases and an estimated Elo
   const cpOf = (e) => { const l = e.lines && e.lines[0]; if (!l) return e.wp >= 99 ? 1000 : e.wp <= 1 ? -1000 : 0; return l.mate != null ? (l.mate > 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, l.cp || 0)); };
   cls.forEach((c, i) => { const sg = c.col === 'w' ? 1 : -1; c.cpl = Math.min(500, Math.max(0, sg * (cpOf(ev[i]) - cpOf(ev[i + 1])))); });
+  const ACC_ELO = [[30, 200], [45, 350], [55, 500], [62, 650], [68, 800], [73, 1000], [78, 1250], [83, 1550], [88, 1900], [92, 2250], [95, 2600], [98, 3000], [100, 3000]]; // weighted accuracy % -> Elo (conservative)
+  const lerp = (tb, x) => { if (x <= tb[0][0]) return tb[0][1]; for (let k = 1; k < tb.length; k++) if (x <= tb[k][0]) { const [x0, y0] = tb[k - 1], [x1, y1] = tb[k]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return tb[tb.length - 1][1]; };
   const npm = (fen) => { let t = 0; for (const ch of fen.split(' ')[0]) { const v = { n: 3, b: 3, r: 5, q: 9 }[ch.toLowerCase()]; if (v) t += v; } return t; };
   let endAt = n; for (let i = 20; i < n; i++) if (npm(rp.fens[i]) <= 26) { endAt = i; break; }
   const phase = (i) => i < Math.min(20, endAt) ? 0 : i < endAt ? 1 : 2;
@@ -980,7 +982,10 @@ async function reviewGame(sans, onProg, cancelled) {
   for (const c of ['w', 'b']) {
     for (let k = 0; k < 3; k++) { const m = cls.filter((x, i) => x.col === c && phase(i) === k); if (m.length) ph[c][k] = +(m.reduce((a, x) => a + x.acc, 0) / m.length).toFixed(1); }
     const all = cls.filter(x => x.col === c), nb = all.filter(x => x.t !== 'book'), use = nb.length >= 4 ? nb : all;
-    if (use.length >= 4) { const acpl = use.reduce((a, x) => a + x.cpl, 0) / use.length; const wt = Math.min(1, use.length / 24); elo[c] = Math.max(100, Math.min(3200, Math.round((wt * 3100 * Math.exp(-0.01 * acpl) + (1 - wt) * 1400) / 10) * 10)); } // short games are pulled toward 1400 — too little evidence
+    if (use.length >= 4) { // accuracy -> Elo. Moves made in already-decided positions say little about skill, so they count for less
+      const wts = use.map(x => Math.max(0.15, Math.min(1, 1.1 - Math.abs(x.before - 50) / 45))), sw = wts.reduce((a, b) => a + b, 0);
+      const a = use.reduce((t, x, k) => t + x.acc * wts[k], 0) / sw, wt = Math.min(1, use.length / 30);
+      const raw = lerp(ACC_ELO, a); elo[c] = Math.max(100, Math.min(3000, Math.round((wt * raw + (1 - wt) * 900) / 10) * 10)); } // short games are pulled toward 900
   }
   return { ev, cls, acc, counts, ph, elo, opening: bk.opening, bookPlies: bk.bookPlies };
 }
@@ -1046,7 +1051,7 @@ function vAnalysis(pgn) {
       h('div', { class: 'cls', style: 'margin-bottom:12px' }, h('span', { class: 'h', style: 'text-align:left' }, 'Accuracy by phase'), h('span', { class: 'h' }, 'W'), h('span', { class: 'h' }, 'B'), ...['Opening', 'Middlegame', 'Endgame'].flatMap((nm, k) => [h('div', {}, nm), h('div', { class: 'n' + (review.ph.w[k] == null ? ' z' : '') }, review.ph.w[k] == null ? '—' : review.ph.w[k].toFixed(0)), h('div', { class: 'n' + (review.ph.b[k] == null ? ' z' : '') }, review.ph.b[k] == null ? '—' : review.ph.b[k].toFixed(0))])),
       graph(), h('div', { class: 'cls', style: 'margin-top:12px' }, h('span'), h('span', { class: 'h' }, 'W'), h('span', { class: 'h' }, 'B'), ...CLS.flatMap(c => row(c[0]))),
       review.opening ? h('div', { class: 'small', style: 'margin-top:10px' }, h('b', {}, review.opening.eco), ' ' + review.opening.name, h('span', { class: 'dim' }, ` · book through move ${Math.ceil(review.bookPlies / 2)}`)) : '',
-      h('div', { class: 'small dim', style: 'margin-top:6px' }, 'Book moves come from the lichess ECO opening database; other grades use win-probability swings from Stockfish 19 at a quick depth. Estimated Elo comes from your average centipawn loss (excluding book moves) — a rough guide, not a rating; it needs at least 4 moves, and short games are pulled toward 1400 because there is little evidence. Opening = first 10 moves, endgame starts once most pieces are traded.'),
+      h('div', { class: 'small dim', style: 'margin-top:6px' }, 'Book moves come from the lichess ECO opening database; other grades use win-probability swings from Stockfish 19 at a quick depth. Estimated Elo comes from your accuracy (book moves excluded, and moves in already-decided positions count for less). It is a rough guide, not a rating: it needs at least 4 moves, and short games are pulled toward 900 because there is little evidence. Opening = first 10 moves, endgame starts once most pieces are traded.'),
       h('div', { class: 'row' }, h('button', { onclick: runReview }, 'Re-run')));
   }
   function showReview() {
