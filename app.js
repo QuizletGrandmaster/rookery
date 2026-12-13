@@ -725,14 +725,41 @@ const BOTS = [
   { elo: 2600, name: 'Ada', band: 'Maximum', key: 'wQ', blurb: 'Grandmaster level.', elo2: 2600 },
   { elo: 2800, name: 'Iris', band: 'Maximum', key: 'wQ', blurb: 'Super-grandmaster level.', elo2: 2800 },
   { elo: 3190, name: 'Stockfish', band: 'Maximum', key: 'wK', blurb: 'Full strength, no handicap.', elo2: 3190 },
+  { elo: 1200, label: '1200+', name: 'Brilliantfish', band: 'Special', key: 'wQ', blurb: 'Plays like a 1200 — until a brilliant move or a clever sacrifice appears. Then it finds it.', skill: 0, depth: 5, rand: .05, ms: 350, special: 'brilliant' },
+  { elo: 0, label: '???', name: 'Worstfish', band: 'Special', key: 'wP', blurb: 'Checks every legal move and plays the worst one. Can you lose to it? Can you win?', special: 'worst' },
 ];
+const bElo = (b) => b.label || b.elo;
+// Brilliantfish: a sacrifice that keeps the evaluation (same test the game review uses for "Brilliant")
+async function brilliantMove(fen) {
+  const ch = new Chess(fen), col = ch.turn(), me = (w) => col === 'w' ? w : 100 - w;
+  const cands = ch.moves({ verbose: true }).filter(m => isSacrifice(fen, m)).slice(0, 6); if (!cands.length) return null;
+  const before = me((await evalMulti(fen, 260)).wp); if (before >= 88) return null;
+  let best = null;
+  for (const m of cands) { const c = new Chess(fen); c.move(m.san); const aft = me((await evalMulti(c.fen(), 260)).wp); if (before - aft <= 2 && aft >= 45 && (!best || aft > best.aft)) best = { m, aft }; }
+  return best && { from: best.m.from, to: best.m.to, promotion: best.m.promotion };
+}
+// Worstfish: score the position after every legal move and play the one that is worst for the side moving
+async function worstMove(fen) {
+  const ch = new Chess(fen), col = ch.turn(), sg = col === 'w' ? 1 : -1, scored = [];
+  for (const m of ch.moves({ verbose: true })) {
+    const c = new Chess(fen); c.move(m.san); let sc;
+    if (c.isCheckmate()) sc = 1e6; else if (c.isDraw() || c.isStalemate()) sc = 0;
+    else { try { const e = await evalPos(c.fen(), 70); sc = e.mate != null ? sg * (e.mate > 0 ? 1 : -1) * (1e5 - Math.abs(e.mate)) : sg * (e.cp || 0); } catch { sc = 0; } }
+    scored.push({ m, sc });
+  }
+  scored.sort((a, b) => a.sc - b.sc); const lim = scored[0].sc + (scored[0].sc < -9e4 ? 0 : 40), pool = scored.filter(x => x.sc <= lim);
+  const m = pool[Math.floor(Math.random() * pool.length)].m; return { from: m.from, to: m.to, promotion: m.promotion };
+}
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const uci = (m) => m && ({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] });
 async function botMove(fen, bot) {
   const t0 = performance.now(); const legal = new Chess(fen).moves({ verbose: true });
   if (!legal.length) return null;
   let mv = null;
-  if (bot.rand && Math.random() < bot.rand) { const m = legal[Math.floor(Math.random() * legal.length)]; mv = { from: m.from, to: m.to, promotion: m.promotion }; }
+  if (bot.special === 'worst') { try { mv = await worstMove(fen); } catch { const m = legal[Math.floor(Math.random() * legal.length)]; mv = { from: m.from, to: m.to, promotion: m.promotion }; } }
+  else if (bot.special === 'brilliant') { mv = await brilliantMove(fen).catch(() => null); if (mv) toast('🐟 Brilliantfish spotted something brilliant…'); }
+  if (mv) { /* special move already chosen */ }
+  else if (bot.rand && Math.random() < bot.rand) { const m = legal[Math.floor(Math.random() * legal.length)]; mv = { from: m.from, to: m.to, promotion: m.promotion }; }
   else try {
     const sf = await getSF();
     const r = bot.elo2 ? await sf.go(fen, { elo: bot.elo2, movetime: bot.elo2 >= 3190 ? 2200 : Math.round(500 + (bot.elo2 - 1320) / 1870 * 1500) }) : await sf.go(fen, { skill: bot.skill, depth: bot.depth, movetime: bot.ms });
@@ -760,11 +787,11 @@ function vComputer() {
   sfSubs.add(upd); cleanups.push(() => sfSubs.delete(upd)); upd();
   function draw() {
     box.replaceChildren(h('div', { class: 'cols' },
-      h('div', { class: 'stack' }, ...['Beginner', 'Intermediate', 'Advanced', 'Maximum'].map(band => h('div', { class: 'card' }, h('h2', {}, band, h('span', { class: 'count' }, band === 'Beginner' ? '400–1000' : band === 'Intermediate' ? '1200–1800' : band === 'Advanced' ? '2000–2400' : '2600+')),
+      h('div', { class: 'stack' }, ...['Beginner', 'Intermediate', 'Advanced', 'Maximum', 'Special'].map(band => h('div', { class: 'card' }, h('h2', {}, band, h('span', { class: 'count' }, band === 'Beginner' ? '400–1000' : band === 'Intermediate' ? '1200–1800' : band === 'Advanced' ? '2000–2400' : band === 'Special' ? 'Novelty bots' : '2600+')),
         h('div', { class: 'bots' }, ...BOTS.filter(b => b.band === band).map(b => h('div', { class: 'bot' + (sel === b ? ' on' : ''), onclick: () => { sel = b; draw(); }, ondblclick: () => start() },
-          h('div', { class: 'avatar' }, h('i', { class: b.key })), h('div', { class: 'bi' }, h('b', {}, b.name), h('span', {}, b.blurb)), h('div', { class: 'belo' }, b.elo))))))),
+          h('div', { class: 'avatar' }, h('i', { class: b.key })), h('div', { class: 'bi' }, h('b', {}, b.name), h('span', {}, b.blurb)), h('div', { class: 'belo' }, bElo(b)))))))),
       h('div', { class: 'sticky' }, h('div', { class: 'card' }, h('h2', {}, 'New game'),
-        h('div', { class: 'row', style: 'margin-top:0' }, h('div', { class: 'avatar', style: 'width:52px;height:52px' }, h('i', { class: sel.key, style: 'width:36px;height:36px' })), h('div', {}, h('div', { style: 'font-size:18px;font-weight:700' }, `${sel.name} · ${sel.elo}`), h('div', { class: 'dim small' }, sel.blurb))),
+        h('div', { class: 'row', style: 'margin-top:0' }, h('div', { class: 'avatar', style: 'width:52px;height:52px' }, h('i', { class: sel.key, style: 'width:36px;height:36px' })), h('div', {}, h('div', { style: 'font-size:18px;font-weight:700' }, `${sel.name} · ${bElo(sel)}`), h('div', { class: 'dim small' }, sel.blurb))),
         h('h3', { style: 'margin-top:16px' }, 'You play'), h('div', { class: 'seg' }, ...['white', 'random', 'black'].map(c => h('button', { class: color === c ? 'on' : '', onclick: () => { color = c; draw(); } }, c[0].toUpperCase() + c.slice(1)))),
         h('h3', { style: 'margin-top:16px' }, 'Time control'), h('div', { class: 'seg', style: 'flex-wrap:wrap' }, ...TCS.map(t => h('button', { class: (tc ? tc.m + ',' + tc.inc : '') === (t ? t.join() : '') ? 'on' : '', onclick: () => { tc = t ? { m: t[0], inc: t[1] } : null; lsSet('botTc', JSON.stringify(tc)); draw(); } }, t ? `${t[0]}+${t[1]}` : '∞'))),
         h('div', { class: 'dim small', style: 'margin-top:6px' }, tc ? `${tc.m} min per side${tc.inc ? ' + ' + tc.inc + ' s per move' : ''} — the clock starts after both sides have moved` : 'Unlimited time'),
@@ -782,7 +809,7 @@ function vComputer() {
     const running = () => clk && !over && chess.history().length >= 2;
     function showClocks() { if (!clk) return; const now = performance.now(), tn = chess.turn(); for (const c of ['w', 'b']) { const run = running() && tn === c; const ms = clk[c] - (run ? now - last : 0); ui.bars[c].clock.textContent = fmtClock(ms); ui.bars[c].clock.classList.toggle('act', run); ui.bars[c].clock.classList.toggle('low', ms < 10000 && !over); if (run && ms <= 0) { flagged = c; over = true; token++; thinking = false; snd.end(); render(); return; } } }
     const clockTimer = clk ? setInterval(showClocks, 100) : null;
-    const setNames = () => { ui.bars[mine].nm.textContent = ME.name; ui.bars[mine].rt.textContent = ''; const o = ui.bars[mine === 'w' ? 'b' : 'w']; o.nm.textContent = bot.name; o.rt.textContent = `Bot · ${bot.elo}`; o.av.className = 'av ' + (mine === 'w' ? 'b' : 'w') + bot.key[1]; };
+    const setNames = () => { ui.bars[mine].nm.textContent = ME.name; ui.bars[mine].rt.textContent = ''; const o = ui.bars[mine === 'w' ? 'b' : 'w']; o.nm.textContent = bot.name; o.rt.textContent = `Bot · ${bElo(bot)}`; o.av.className = 'av ' + (mine === 'w' ? 'b' : 'w') + bot.key[1]; };
     const L = () => chess.history().length;
     const set = (p) => { p = Math.max(0, Math.min(L(), p)); ply = p === L() ? null : p; render(); };
     navButtons(ui, () => ({ ply: ply === null ? L() : ply, len: L() }), set);
@@ -790,7 +817,7 @@ function vComputer() {
     let saved = false, seenN = 0;
     const saveOnce = (abandon) => {
       if (saved) return; const n = chess.history().length; if (abandon ? n < 4 : false) return; saved = true;
-      const mw = mine === 'w', botName = `${bot.name} (Bot ${bot.elo})`, me = `${ME.name}`;
+      const mw = mine === 'w', botName = `${bot.name} (Bot ${bElo(bot)})`, me = `${ME.name}`;
       let result = '1/2-1/2', reason = 'Draw';
       if (abandon) { result = '*'; reason = 'Unfinished'; }
       else if (flagged) { result = flagged === 'w' ? '0-1' : '1-0'; reason = 'Time out'; }
