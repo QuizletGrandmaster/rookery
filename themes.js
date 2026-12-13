@@ -6,7 +6,7 @@ export const PIECE_SETS = {
   icpieces: 'IC Pieces', 'kiwen-suwi': 'Kiwen-suwi', kosal: 'Kosal', leipzig: 'Leipzig', letter: 'Letter', maestro: 'Maestro',
   'minimal-warmth': 'Minimal Warmth', monarchy: 'Monarchy', mpchess: 'MPChess', papercut: 'Papercut', pirouetti: 'Pirouetti',
   pixel: 'Pixel', reillycraig: 'Reilly Craig', rhosgfx: 'Rhosgfx', riohacha: 'Riohacha', 'shahi-ivory-brown': 'Shahi Ivory',
-  chessboart: 'Chessboard', shapes: 'Shapes', spatial: 'Spatial', staunty: 'Staunty', tatiana: 'Tatiana', totoy: 'Totoy', xkcd: 'XKCD',
+  violet: 'Violet Outline', chessboart: 'Chessboard', shapes: 'Shapes', spatial: 'Spatial', staunty: 'Staunty', tatiana: 'Tatiana', totoy: 'Totoy', xkcd: 'XKCD',
 };
 const urls = {}, cache = {};
 // Each piece set is one JSON pack of base64 images; they become blob: URLs at runtime.
