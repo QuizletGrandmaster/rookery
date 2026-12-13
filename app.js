@@ -725,18 +725,28 @@ const BOTS = [
   { elo: 2600, name: 'Ada', band: 'Maximum', key: 'wQ', blurb: 'Grandmaster level.', elo2: 2600 },
   { elo: 2800, name: 'Iris', band: 'Maximum', key: 'wQ', blurb: 'Super-grandmaster level.', elo2: 2800 },
   { elo: 3190, name: 'Stockfish', band: 'Maximum', key: 'wK', blurb: 'Full strength, no handicap.', elo2: 3190 },
-  { elo: 1200, label: '1200+', name: 'Brilliantfish', band: 'Special', key: 'wQ', blurb: 'Plays like a 1200 — until a brilliant move or a clever sacrifice appears. Then it finds it.', skill: 0, depth: 5, rand: .05, ms: 350, special: 'brilliant' },
+  { elo: 1200, label: '1200+', name: 'Brilliantfish', band: 'Special', key: 'wQ', blurb: 'Plays like a 1200 — until it sees a sacrifice. Then it goes for it, flashy and fearless.', skill: 0, depth: 5, rand: .05, ms: 350, special: 'brilliant' },
   { elo: 0, label: '???', name: 'Worstfish', band: 'Special', key: 'wP', blurb: 'Checks every legal move and plays the worst one. Can you lose to it? Can you win?', special: 'worst' },
 ];
 const bElo = (b) => b.label || b.elo;
-// Brilliantfish: a sacrifice that keeps the evaluation (same test the game review uses for "Brilliant")
+// Brilliantfish: hunts for sacrifices, more eagerly than the review's "Brilliant" test — it also takes mating sacrifices,
+// slightly riskier ones and pawn sacrifices, and keeps sacrificing when already winning.
 async function brilliantMove(fen) {
   const ch = new Chess(fen), col = ch.turn(), me = (w) => col === 'w' ? w : 100 - w;
-  const cands = ch.moves({ verbose: true }).filter(m => isSacrifice(fen, m)).slice(0, 6); if (!cands.length) return null;
-  const before = me((await evalMulti(fen, 260)).wp); if (before >= 88) return null;
+  const gift = (m) => { if (m.piece === 'k' || m.promotion) return 0; const c = new Chess(fen); c.move(m.san); return see(c, m.to) - (PV[m.captured] || 0); }; // material offered
+  const cands = ch.moves({ verbose: true }).map(m => ({ m, g: gift(m) })).filter(x => x.g >= (x.m.piece === 'p' ? 1 : 2))
+    .sort((a, b) => (a.m.piece === 'p') - (b.m.piece === 'p') || b.g - a.g).slice(0, 8); // biggest piece sacrifices first, pawns last
+  if (!cands.length) return null;
+  const before = me((await evalMulti(fen, 260)).wp);
   let best = null;
-  for (const m of cands) { const c = new Chess(fen); c.move(m.san); const aft = me((await evalMulti(c.fen(), 260)).wp); if (before - aft <= 2 && aft >= 45 && (!best || aft > best.aft)) best = { m, aft }; }
-  return best && { from: best.m.from, to: best.m.to, promotion: best.m.promotion };
+  for (const { m, g } of cands) {
+    const pawn = m.piece === 'p'; if (pawn && best && !best.pawn) break;
+    const c = new Chess(fen); c.move(m.san); const aft = me((await evalMulti(c.fen(), 260)).wp);
+    if (before - aft > (pawn ? 4 : 6) || aft < 35) continue;
+    const score = aft + g * 3 - (pawn ? 100 : 0);
+    if (!best || score > best.score) best = { m, score, pawn };
+  }
+  return best && { from: best.m.from, to: best.m.to, promotion: best.m.promotion, pawn: best.pawn };
 }
 // Worstfish: score the position after every legal move and play the one that is worst for the side moving
 async function worstMove(fen) {
@@ -757,7 +767,7 @@ async function botMove(fen, bot) {
   if (!legal.length) return null;
   let mv = null;
   if (bot.special === 'worst') { try { mv = await worstMove(fen); } catch { const m = legal[Math.floor(Math.random() * legal.length)]; mv = { from: m.from, to: m.to, promotion: m.promotion }; } }
-  else if (bot.special === 'brilliant') { mv = await brilliantMove(fen).catch(() => null); if (mv) toast('🐟 Brilliantfish spotted something brilliant…'); }
+  else if (bot.special === 'brilliant') { mv = await brilliantMove(fen).catch(() => null); if (mv && !mv.pawn) toast('🐟 Brilliantfish is sacrificing…'); }
   if (mv) { /* special move already chosen */ }
   else if (bot.rand && Math.random() < bot.rand) { const m = legal[Math.floor(Math.random() * legal.length)]; mv = { from: m.from, to: m.to, promotion: m.promotion }; }
   else try {
