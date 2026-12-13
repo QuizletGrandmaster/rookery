@@ -1269,30 +1269,39 @@ function speakable(t) {
 }
 let voiceList = [];
 if (TTS) { const load = () => { voiceList = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); }; load(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', load); }
-const VF = /samantha|karen|moira|tessa|serena|fiona|victoria|allison|ava|susan|zira|aria|jenny|libby|sonia|female/i, VM = /daniel|alex|fred|oliver|arthur|rishi|tom|guy|ryan|davis|george|\bmale\b/i;
-function pickVoice(c) { // best-sounding English voice of the right gender; each coach gets a different one where possible
-  const want = c.vc.g === 'f' ? VF : VM, fine = (v) => (/natural|neural|enhanced|premium|siri/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : .5);
-  let pool = voiceList.filter(v => want.test(v.name)); if (!pool.length) pool = voiceList;
-  pool = pool.slice().sort((a, b) => fine(b) - fine(a));
-  return pool[Math.min(c.vc.i, pool.length - 1)] || null;
+// Joke voices and the flat, robotic system ones: never use these for a coach
+const BAD_VOICE = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|wobble|good news|jester|organ|superstar|trinoids|whisper|zarvox|fred|junior|kathy|ralph|grandma|grandpa|eddy|flo|reed|rocko|sandy|shelley|hysterical|deranged|pipe organ|espeak)\b/i;
+const FEMALE = /\b(ava|samantha|allison|susan|serena|karen|moira|tessa|fiona|kate|zira|aria|jenny|michelle|libby|sonia|natasha|clara|female)\b/i;
+const MALE = /\b(daniel|alex|tom|evan|nathan|aaron|arthur|oliver|rishi|aman|guy|ryan|davis|christopher|eric|thomas|william|david|george|mark|male)\b/i;
+function pickVoice(c) { // most natural voice available in the coach's gender; vc.like is that coach's order of preference
+  const quality = (v) => /natural|neural|online/i.test(v.name) ? 400 : /premium/i.test(v.name) ? 300 : /enhanced|siri/i.test(v.name) ? 200 : /^google/i.test(v.name) ? 100 : 0;
+  const liked = (v) => { const i = c.vc.like.findIndex(n => new RegExp('\\b' + n + '\\b', 'i').test(v.name)); return i < 0 ? 0 : 90 - i * 5; };
+  const clean = voiceList.filter(v => !BAD_VOICE.test(v.name));
+  let pool = clean.filter(v => (c.vc.g === 'f' ? FEMALE : MALE).test(v.name)); if (!pool.length) pool = clean.length ? clean : voiceList;
+  return pool.slice().sort((a, b) => quality(b) + liked(b) - quality(a) - liked(a))[0] || null;
 }
 const voiceOn = () => TTS && ls('coachVoice') !== '0';
 function speak(c, text) {
   if (!voiceOn() || !text) return; try {
-    const u = new SpeechSynthesisUtterance(speakable(text)); const v = pickVoice(c); if (v) { u.voice = v; u.lang = v.lang; }
-    u.pitch = c.vc.pitch; u.rate = c.vc.rate; speechSynthesis.speak(u);
+    const v = pickVoice(c);
+    // one utterance per sentence: natural pauses, and Chrome cuts long utterances off
+    for (const part of speakable(text).match(/[^.!?]+[.!?]*/g) || []) {
+      if (!/\w/.test(part)) continue;
+      const u = new SpeechSynthesisUtterance(part.trim()); if (v) { u.voice = v; u.lang = v.lang; }
+      u.pitch = c.vc.pitch; u.rate = c.vc.rate; speechSynthesis.speak(u);
+    }
   } catch {}
 }
 const stopSpeaking = () => { try { speechSynthesis.cancel(); } catch {} };
 
 const COACHES = [
-  { id: 'mira', face: 'coaches/mira.svg', vc: { g: 'f', pitch: 1.1, rate: 1, i: 0 }, name: 'Mira', title: 'Gentle guide', band: 'Beginner', elo: 800, key: 'wN', hints: 99, bot: { name: 'Mira', skill: 0, depth: 3, rand: .12, ms: 300, elo: 800 }, blurb: 'Patient and encouraging. Spots hanging pieces, explains why, and lets you take moves back as often as you like.',
+  { id: 'mira', face: 'coaches/mira.svg', vc: { g: 'f', pitch: 1.04, rate: 1, like: ['ava', 'jenny', 'samantha', 'aria', 'google us english', 'zira'] }, name: 'Mira', title: 'Gentle guide', band: 'Beginner', elo: 800, key: 'wN', hints: 99, bot: { name: 'Mira', skill: 0, depth: 3, rand: .12, ms: 300, elo: 800 }, blurb: 'Patient and encouraging. Spots hanging pieces, explains why, and lets you take moves back as often as you like.',
     v: { intro: 'Hi! I’m Mira. Take your time — I’ll tell you how each move looks, and you can always take one back.', brilliant: ['Wow — {m}! A genuinely brilliant idea. Well done!', '{m}! I didn’t expect that sacrifice. Beautiful.'], great: ['{m} — a great find, the only good move here!', 'Nicely spotted: {m} was the key move.'], best: ['{m} is the best move. Lovely!', 'Exactly right — {m}.'], excellent: ['{m} is excellent.', 'Very good move.'], good: ['{m} is fine. Keep it up!', 'Good, solid move.'], book: ['{m} — that’s the opening theory. {o}'], inaccuracy: ['{m} is okay, but {b} was a bit stronger.', 'Not bad, though {b} would be more accurate.'], mistake: ['Hmm, {m} is a mistake. {why}{b} was better. Want to take it back?', 'Careful! {why}{b} was the move. Shall we try again?'], miss: ['You missed a chance there — {b} was strong. Want to try again?'], blunder: ['Oh no, {m} is a blunder. {why}{b} was best. Let’s take it back!', 'Whoops — {why}Try {b} instead?'], hang: 'your {p} on {sq} can be captured. ', mate: 'That allows mate in {n}. ', win: 'You did it! Great game — want to review it together?', lose: 'Good fight! Let’s look at the game and learn from it.', draw: 'A draw — well played!' } },
-  { id: 'viktor', face: 'coaches/viktor.svg', vc: { g: 'm', pitch: .85, rate: 1.08, i: 0 }, name: 'Viktor', title: 'Tactics drillmaster', band: 'Intermediate', elo: 1600, key: 'wR', hints: 3, bot: { name: 'Viktor', elo: 1600, elo2: 1600 }, blurb: 'Blunt and tactical. Punishes loose pieces, calls out every missed shot, and rations his hints.',
+  { id: 'viktor', face: 'coaches/viktor.svg', vc: { g: 'm', pitch: .97, rate: 1.04, like: ['daniel', 'ryan', 'guy', 'google uk english male', 'david'] }, name: 'Viktor', title: 'Tactics drillmaster', band: 'Intermediate', elo: 1600, key: 'wR', hints: 3, bot: { name: 'Viktor', elo: 1600, elo2: 1600 }, blurb: 'Blunt and tactical. Punishes loose pieces, calls out every missed shot, and rations his hints.',
     v: { intro: 'Viktor. I play sharp, I speak plainly. Hang a piece and I will say so.', brilliant: ['{m}. Brilliant. I’ll allow it.', 'A real sacrifice, {m}. Impressive.'], great: ['{m}. The only move — good.', 'You found {m}. Most don’t.'], best: ['{m}. Correct.', 'Best move. Continue.'], excellent: ['{m}. Acceptable — close to best.'], good: ['{m}. Playable.', 'Fine. Nothing more.'], book: ['{m}. Theory. {o}'], inaccuracy: ['{m} is loose. {b} was sharper.', 'Sloppy. {b} was better.'], mistake: ['{m} is a mistake. {why}{b} was needed. Take it back?'], miss: ['You missed a win. {b}. Look harder.'], blunder: ['{m}?? {why}{b} was the move. Take it back — you know it’s wrong.', 'Blunder. {why}Do not repeat it.'], hang: 'your {p} on {sq} falls. ', mate: 'It allows mate in {n}. ', win: 'You won. Now study how.', lose: 'You lost. Look at the review — see where it went wrong.', draw: 'A draw. You can do better.' } },
-  { id: 'elena', face: 'coaches/elena.svg', vc: { g: 'f', pitch: .95, rate: .96, i: 1 }, name: 'Elena', title: 'Opening specialist', band: 'Advanced', elo: 1900, key: 'wB', hints: 4, bot: { name: 'Elena', elo: 1900, elo2: 1900 }, blurb: 'Loves theory. Names the opening as you play, tells you the moment you leave book, and explains plans.',
+  { id: 'elena', face: 'coaches/elena.svg', vc: { g: 'f', pitch: 1, rate: .96, like: ['serena', 'sonia', 'libby', 'google uk english female', 'moira', 'karen', 'tessa'] }, name: 'Elena', title: 'Opening specialist', band: 'Advanced', elo: 1900, key: 'wB', hints: 4, bot: { name: 'Elena', elo: 1900, elo2: 1900 }, blurb: 'Loves theory. Names the opening as you play, tells you the moment you leave book, and explains plans.',
     v: { intro: 'Hello, I’m Elena. I’ll name the openings we reach and tell you when you step out of theory.', brilliant: ['{m}! A brilliant sacrifice — the evaluation holds.', 'Remarkable: {m}. Deep calculation.'], great: ['{m} — the critical move. Well found.'], best: ['{m} is the engine’s first choice. Precise.', 'Best — {m}.'], excellent: ['{m} is excellent, nearly best.'], good: ['{m} is reasonable.', 'A good, solid choice.'], book: ['{m} — still in theory. {o}'], inaccuracy: ['{m} is slightly imprecise; {b} keeps more tension.', 'Slight inaccuracy — {b} is more accurate.'], mistake: ['{m} is a mistake. {why}{b} was required. Retry?'], miss: ['A missed opportunity — {b} gave you a real edge.'], blunder: ['{m} is a serious error. {why}{b} was the move. Take it back?'], hang: 'your {p} on {sq} is lost. ', mate: 'it walks into mate in {n}. ', win: 'A fine win. Let’s review how the opening shaped the game.', lose: 'Tough one. Let’s see whether it was the opening or the middlegame.', draw: 'Drawn. A well-balanced game.' } },
-  { id: 'rex', face: 'coaches/rex.svg', vc: { g: 'm', pitch: .78, rate: .94, i: 1 }, name: 'Rex', title: 'Master-level sparring', band: 'Expert', elo: 2300, key: 'wQ', hints: 2, bot: { name: 'Rex', elo: 2300, elo2: 2300 }, blurb: 'A strong sparring partner with dry commentary. Almost no hints — but he’ll still tell you where you slipped.',
+  { id: 'rex', face: 'coaches/rex.svg', vc: { g: 'm', pitch: .92, rate: .95, like: ['evan', 'tom', 'christopher', 'davis', 'aaron', 'mark', 'rishi'] }, name: 'Rex', title: 'Master-level sparring', band: 'Expert', elo: 2300, key: 'wQ', hints: 2, bot: { name: 'Rex', elo: 2300, elo2: 2300 }, blurb: 'A strong sparring partner with dry commentary. Almost no hints — but he’ll still tell you where you slipped.',
     v: { intro: 'Rex. I’m strong, so play carefully. I’ll keep my comments short.', brilliant: ['Brilliant. {m}.'], great: ['{m}. Only move. Good.'], best: ['{m}. Best.', 'Correct.'], excellent: ['{m}. Close enough.'], good: ['{m}. Fine.', 'OK.'], book: ['{m}. Book. {o}'], inaccuracy: ['{m}. Inaccurate — {b}.'], mistake: ['{m}. Mistake. {why}{b}. Retry?'], miss: ['Missed it. {b}.'], blunder: ['{m}. Blunder. {why}{b}. Retry?'], hang: 'Loses your {p} on {sq}. ', mate: 'Allows mate in {n}. ', win: 'You beat me. Review it.', lose: 'As expected. Review the game.', draw: 'Draw. Fair.' } },
 ];
 function vCoaches() {
