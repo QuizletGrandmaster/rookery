@@ -774,7 +774,7 @@ const bElo = (b) => b.label || b.elo;
 // slightly riskier ones and pawn sacrifices, and keeps sacrificing when already winning.
 async function brilliantMove(fen) {
   const ch = new Chess(fen), col = ch.turn(), me = (w) => col === 'w' ? w : 100 - w;
-  const gift = (m) => { if (m.piece === 'k' || m.promotion) return 0; const c = new Chess(fen); c.move(m.san); return see(c, m.to) - (PV[m.captured] || 0); }; // material offered
+  const gift = (m) => m.piece === 'k' || m.promotion ? 0 : offered(fen, m); // material really given up
   const cands = ch.moves({ verbose: true }).map(m => ({ m, g: gift(m) })).filter(x => x.g >= (x.m.piece === 'p' ? 1 : 2))
     .sort((a, b) => (a.m.piece === 'p') - (b.m.piece === 'p') || b.g - a.g).slice(0, 8); // biggest piece sacrifices first, pawns last
   if (!cands.length) return null;
@@ -938,15 +938,24 @@ const CLS = [
 const CLSM = Object.fromEntries(CLS.map(c => [c[0], { id: c[0], label: c[1], sym: c[2], color: c[3] }]));
 const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
 const PV = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-function see(ch, sq) { // static exchange: best net gain for the side to move by capturing on sq (greedy least-valuable attacker)
-  const caps = ch.moves({ verbose: true }).filter(m => m.to === sq && m.captured).sort((a, b) => PV[a.piece] - PV[b.piece]);
-  if (!caps.length) return 0;
-  const m = caps[0]; ch.move(m); const r = Math.max(0, PV[m.captured] - see(ch, sq)); ch.undo(); return r;
+// Best material the side to move can win by captures, following the whole exchange anywhere on the board
+function gain(ch, depth) {
+  if (!depth) return 0; let best = 0;
+  for (const m of ch.moves({ verbose: true }).filter(m => m.captured).sort((a, b) => PV[b.captured] - PV[a.captured])) {
+    if (PV[m.captured] <= best) break;
+    ch.move(m); best = Math.max(best, PV[m.captured] - gain(ch, depth - 1)); ch.undo();
+  }
+  return best;
+}
+// Material really given up by playing mv: the opponent takes the moved piece and we cannot win it back,
+// either on that square or by grabbing something elsewhere. Trades and offers that can be repaid are <= 0.
+function offered(fen, mv) {
+  const ch = new Chess(fen); ch.move(mv.san); let best = 0;
+  for (const k of ch.moves({ verbose: true }).filter(k => k.to === mv.to && k.captured)) { ch.move(k); best = Math.max(best, PV[k.captured] - gain(ch, 6)); ch.undo(); }
+  return best - (PV[mv.captured] || 0);
 }
 function isSacrifice(fen, mv) {
-  if (!'nbrq'.includes(mv.piece) || mv.promotion) return false;
-  const ch = new Chess(fen); ch.move(mv.san);
-  return see(ch, mv.to) - (PV[mv.captured] || 0) >= 2;
+  return 'nbrq'.includes(mv.piece) && !mv.promotion && offered(fen, mv) >= 2;
 }
 const evCache = new Map();
 async function evalMulti(fen, ms) { if (evCache.has(fen)) return evCache.get(fen); const r = await evalMulti0(fen, ms); evCache.set(fen, r); if (evCache.size > 600) evCache.delete(evCache.keys().next().value); return r; }
