@@ -268,7 +268,7 @@ h1{font-weight:700;letter-spacing:0}
 .palitem .pi{background-color:#8a806f}
 
 /* ===== scheme-driven overrides (all colours come from the active colour scheme) ===== */
-#side nav a{color:var(--dim)}#side nav a:hover,#side nav a.on{color:var(--txt)}
+#side nav a{color:var(--txt)}#side .grp{color:var(--dim)}#side nav a:hover,#side nav a.on{color:var(--txt)}
 .primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:none}
 .primary:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 88%,#fff)!important;border-color:transparent!important}
 .danger{background:color-mix(in srgb,var(--red) 16%,var(--surface));border-color:color-mix(in srgb,var(--red) 45%,var(--surface));color:var(--red)}
