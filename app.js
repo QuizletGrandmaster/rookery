@@ -382,6 +382,7 @@ const IC = {
   crown: '<path d="M3 18h18l-2-10-4 4-3-7-3 7-4-4z"/><line x1="4" y1="21" x2="20" y2="21"/>',
   sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
   user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>', clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  fish: '<path d="M2 12s3.5-6 9-6c4 0 7 3.5 8 6-1 2.5-4 6-8 6-5.5 0-9-6-9-6z"/><path d="M19 12l3-4v8z"/><circle cx="7" cy="11" r=".8"/>',
   menu: '<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>', search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
   palette: '<circle cx="13.5" cy="6.5" r=".6"/><circle cx="17.5" cy="10.5" r=".6"/><circle cx="8.5" cy="7.5" r=".6"/><circle cx="6.5" cy="12.5" r=".6"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.5 1.5-1.5H16c3.3 0 6-2.7 6-6 0-4.9-4.5-9-10-9z"/>',
   zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>', flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.4 1-3 0 1.4 1 2.5 2.5 2.5z"/>',
@@ -392,6 +393,7 @@ function ic(n) { const t = document.createElement('template'); t.innerHTML = `<s
 const PAGES = [
   { g: 'Play', r: 'play', c: '#43a047', t: 'Play online', d: 'Find an opponent or accept a challenge', i: 'play', kw: 'lobby multiplayer pair seek' },
   { g: 'Play', r: 'computer', c: '#5c6bc0', t: 'Play computer', d: 'Practice against the engine', i: 'cpu', kw: 'bot engine ai stockfish' },
+  { g: 'Play', r: 'fish', c: '#1baca6', t: 'Brilliantfish', d: 'Its record and brilliant moves', i: 'fish', kw: 'bot profile wins losses brilliant sacrifice' },
   { g: 'Play', r: 'leaderboard', c: '#ffb300', t: 'Leaderboard', d: 'The top-rated players in every game mode', i: 'trophy', kw: 'ranking top elo rating players global best' },
   { g: 'Play', r: 'watch', c: '#e53935', t: 'Watch live', d: 'Spectate games in progress', i: 'eye', kw: 'spectate tv' },
   { g: 'Learn', r: 'puzzles', c: '#f59e0b', t: 'Puzzles', d: 'Solve tactics, climb the puzzle rating, race in Rush', i: 'puzzle', kw: 'tactics training rush rated theme mate fork pin' },
@@ -422,7 +424,7 @@ function go(p = 'play', arg, fromHash) {
   const pg = PAGES.find(x => x.r === p);
   $('#ptitle').textContent = p === 'game' ? 'Game' : pg ? pg.t : 'Rookery'; $('#psub').textContent = p === 'game' ? (G && G.role ? `${tcName(G.time, G.inc)} · ${G.rated ? 'Rated' : 'Casual'}` : 'Spectating') : pg ? pg.d : '';
   view.replaceChildren(); $('#modal').hidden = true;
-  ({ play: vHome, game: vGame, computer: vComputer, analysis: vAnalysis, openings: vOpenings, puzzles: vPuzzles, coaches: vCoaches, watch: vWatch, leaderboard: vLeaderboard, boards: () => vThemes('boards'), pieces: () => vThemes('pieces'), colors: () => vThemes('colors'), options: () => vThemes('options'), profile: vUser, history: vHistory }[p] || vHome)(arg);
+  ({ play: vHome, game: vGame, computer: vComputer, analysis: vAnalysis, openings: vOpenings, puzzles: vPuzzles, coaches: vCoaches, watch: vWatch, fish: vFish, leaderboard: vLeaderboard, boards: () => vThemes('boards'), pieces: () => vThemes('pieces'), colors: () => vThemes('colors'), options: () => vThemes('options'), profile: vUser, history: vHistory }[p] || vHome)(arg);
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', () => { if (navLock) { navLock = false; return; } const p = ALIAS[location.hash.slice(1)] || location.hash.slice(1); if (PAGES.some(x => x.r === p)) go(p, undefined, true); });
@@ -699,6 +701,39 @@ function vHistory() {
   draw();
 }
 
+/* ============ BRILLIANTFISH PROFILE (built from your saved games against it) ============ */
+function vFish() {
+  const name = 'Brilliantfish';
+  const side = (g) => String(g.w).startsWith(name) ? 'w' : 'b';
+  const games = ME.hist.filter(g => g.kind === 'bot' && g.sans && (String(g.w).startsWith(name) || String(g.b).startsWith(name))).sort((a, b) => (b.date || 0) - (a.date || 0));
+  const outcome = (g) => g.result === '*' ? null : g.result === '1/2-1/2' ? 'd' : (g.result === '1-0') === (side(g) === 'w') ? 'w' : 'l';
+  const n = { w: 0, l: 0, d: 0 }; games.forEach(g => { const o = outcome(g); if (o) n[o]++; });
+  const moves = games.flatMap(g => { const mine = side(g) === 'w' ? 0 : 1; return [...new Set([...(g.bf || []), ...(g.rv && g.rv.at || [])])].filter(i => i % 2 === mine && i < g.sans.length).sort((a, b) => a - b).map(i => ({ g, i })); });
+  const label = (g, i) => `${Math.floor(i / 2) + 1}${i % 2 ? '…' : '.'} ${g.sans[i]}`;
+  const card = ({ g, i }) => {
+    const b = h('div'); const o = outcome(g);
+    const a = h('a', { class: 'mini', href: '#', onclick: (e) => { e.preventDefault(); wantPly = i + 1; go('analysis', pgnOf(g.sans)); } },
+      h('small', {}, h('b', { style: 'color:#1baca6' }, label(g, i) + ' !!'), h('span', {}, new Date(g.date).toLocaleDateString())), b,
+      h('small', {}, h('span', {}, o === 'w' ? 'Fish won' : o === 'l' ? 'Fish lost' : o === 'd' ? 'Draw' : 'Unfinished')));
+    const rp = replay(g.sans.slice(0, i + 1)); const board = new Board(b, { coords: false, orientation: side(g) }); board.setFen(rp.fens[i + 1], false); board.setLast(rp.verbose[i]); return a;
+  };
+  const stat = (v, l) => h('div', { class: 'stat' }, h('b', {}, String(v)), h('span', {}, l));
+  const RES = { w: 'Won', l: 'Lost', d: 'Draw' };
+  view.append(h('div', { class: 'stack' },
+    h('div', { class: 'card' }, h('div', { class: 'row', style: 'margin-top:0;align-items:center' }, h('div', { class: 'avatar', style: 'width:64px;height:64px' }, h('i', { class: 'wQ', style: 'width:46px;height:46px' })),
+      h('div', { style: 'flex:1;min-width:180px' }, h('div', { style: 'font-size:22px;font-weight:700' }, name + ' · 1200+'), h('div', { class: 'dim small' }, BOTS.find(b => b.name === name).blurb)),
+      h('button', { class: 'primary', onclick: () => go('computer', name) }, 'Play ' + name))),
+    h('div', { class: 'stats' }, stat(n.w, 'wins'), stat(n.l, 'losses'), stat(n.d, 'draws'), stat(moves.length, 'brilliant moves')),
+    h('p', { class: 'dim small', style: 'margin:0' }, 'The record is from the fish’s side and counts your games against it.'),
+    h('div', { class: 'card' }, h('h2', {}, 'Brilliant moves'),
+      moves.length ? h('div', { class: 'live', style: 'grid-template-columns:repeat(auto-fill,minmax(190px,1fr))' }, ...moves.slice(0, 24).map(card)) : h('div', { class: 'dim small', style: 'margin-top:8px' }, 'None yet. When it sacrifices a piece against you, the position shows up here.'),
+      moves.length > 24 ? h('p', { class: 'dim small' }, `Showing the latest 24 of ${moves.length}.`) : ''),
+    h('div', { class: 'card' }, h('h2', {}, 'Games'),
+      games.length ? h('div', { style: 'overflow-x:auto' }, h('table', {}, h('tr', {}, ...['Fish played', 'Fish result', 'How', 'Moves', 'Date', ''].map(x => h('th', {}, x))),
+        ...games.slice(0, 20).map(g => h('tr', {}, h('td', {}, side(g) === 'w' ? 'White' : 'Black'), h('td', {}, h('b', {}, RES[outcome(g)] || '—')), h('td', { class: 'dim' }, g.reason), h('td', {}, String(Math.ceil(g.sans.length / 2))), h('td', { class: 'dim' }, new Date(g.date).toLocaleDateString()), h('td', {}, h('button', { onclick: () => { wantReview = true; go('analysis', pgnOf(g.sans)); } }, 'Review'))))))
+        : h('div', { class: 'dim small', style: 'margin-top:8px' }, 'You have not played it yet.'))));
+}
+
 /* ============ COMPUTER (official Stockfish bots) ============ */
 let sfObj = null, sfState = 'idle', sfErr = '';
 function getSF() {
@@ -767,7 +802,7 @@ async function botMove(fen, bot) {
   if (!legal.length) return null;
   let mv = null;
   if (bot.special === 'worst') { try { mv = await worstMove(fen); } catch { const m = legal[Math.floor(Math.random() * legal.length)]; mv = { from: m.from, to: m.to, promotion: m.promotion }; } }
-  else if (bot.special === 'brilliant') { mv = await brilliantMove(fen).catch(() => null); if (mv && !mv.pawn) toast('🐟 Brilliantfish is sacrificing…'); }
+  else if (bot.special === 'brilliant') { mv = await brilliantMove(fen).catch(() => null); if (mv && !mv.pawn) { mv.brill = true; toast('🐟 Brilliantfish is sacrificing…'); } }
   if (mv) { /* special move already chosen */ }
   else if (bot.rand && Math.random() < bot.rand) { const m = legal[Math.floor(Math.random() * legal.length)]; mv = { from: m.from, to: m.to, promotion: m.promotion }; }
   else try {
@@ -788,9 +823,9 @@ function askEngine(fen, ms, d, noise = 0) {
   const id = ++engineReq;
   return new Promise((res) => { const f = (e) => { if (e.data.id === id) { engine.removeEventListener('message', f); res(e.data); } }; engine.addEventListener('message', f); engine.postMessage({ id, fen, ms, depth: d, noise }); });
 }
-function vComputer() {
+function vComputer(pick) {
   const box = h('div'); view.append(box);
-  let color = 'white', sel = BOTS.find(b => b.elo === 1400), tc = ls('botTc') ? JSON.parse(ls('botTc')) : null;
+  let color = 'white', sel = BOTS.find(b => b.name === pick) || BOTS.find(b => b.elo === 1400), tc = ls('botTc') ? JSON.parse(ls('botTc')) : null;
   const TCS = [null, [1, 0], [2, 1], [3, 0], [3, 2], [5, 0], [10, 0], [15, 10], [30, 0]];
   getSF().catch(() => {}); // warm up the engine while the player chooses
   const eng = h('span'); const upd = () => { eng.replaceChildren(h('span', { class: 'dot' + (sfState === 'ready' ? ' ok' : '') }), ' ' + sfLabel()); };
@@ -802,6 +837,7 @@ function vComputer() {
           h('div', { class: 'avatar' }, h('i', { class: b.key })), h('div', { class: 'bi' }, h('b', {}, b.name), h('span', {}, b.blurb)), h('div', { class: 'belo' }, bElo(b)))))))),
       h('div', { class: 'sticky' }, h('div', { class: 'card' }, h('h2', {}, 'New game'),
         h('div', { class: 'row', style: 'margin-top:0' }, h('div', { class: 'avatar', style: 'width:52px;height:52px' }, h('i', { class: sel.key, style: 'width:36px;height:36px' })), h('div', {}, h('div', { style: 'font-size:18px;font-weight:700' }, `${sel.name} · ${bElo(sel)}`), h('div', { class: 'dim small' }, sel.blurb))),
+        sel.special === 'brilliant' ? h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { onclick: () => go('fish') }, 'View profile')) : '',
         h('h3', { style: 'margin-top:16px' }, 'You play'), h('div', { class: 'seg' }, ...['white', 'random', 'black'].map(c => h('button', { class: color === c ? 'on' : '', onclick: () => { color = c; draw(); } }, c[0].toUpperCase() + c.slice(1)))),
         h('h3', { style: 'margin-top:16px' }, 'Time control'), h('div', { class: 'seg', style: 'flex-wrap:wrap' }, ...TCS.map(t => h('button', { class: (tc ? tc.m + ',' + tc.inc : '') === (t ? t.join() : '') ? 'on' : '', onclick: () => { tc = t ? { m: t[0], inc: t[1] } : null; lsSet('botTc', JSON.stringify(tc)); draw(); } }, t ? `${t[0]}+${t[1]}` : '∞'))),
         h('div', { class: 'dim small', style: 'margin-top:6px' }, tc ? `${tc.m} min per side${tc.inc ? ' + ' + tc.inc + ' s per move' : ''} — the clock starts after both sides have moved` : 'Unlimited time'),
@@ -824,7 +860,7 @@ function vComputer() {
     const set = (p) => { p = Math.max(0, Math.min(L(), p)); ply = p === L() ? null : p; render(); };
     navButtons(ui, () => ({ ply: ply === null ? L() : ply, len: L() }), set);
     const live = () => ply === null;
-    let saved = false, seenN = 0;
+    let saved = false, seenN = 0; const bf = new Map(); // ply -> SAN of Brilliantfish's sacrifices
     const saveOnce = (abandon) => {
       if (saved) return; const n = chess.history().length; if (abandon ? n < 4 : false) return; saved = true;
       const mw = mine === 'w', botName = `${bot.name} (Bot ${bElo(bot)})`, me = `${ME.name}`;
@@ -834,7 +870,7 @@ function vComputer() {
       else if (resigned) { result = mw ? '0-1' : '1-0'; reason = 'Resigned'; }
       else if (chess.isCheckmate()) { result = chess.turn() === 'w' ? '0-1' : '1-0'; reason = 'Checkmate'; }
       else if (chess.isStalemate()) reason = 'Stalemate'; else if (chess.isThreefoldRepetition()) reason = 'Repetition'; else if (chess.isInsufficientMaterial()) reason = 'Insufficient material'; else reason = '50-move rule';
-      recordGame({ kind: 'bot', me: mw ? 'w' : 'b', w: mw ? me : botName, b: mw ? botName : me, result, reason, sans: chess.history(), tcl: T ? `${T.m}+${T.inc}` : 'Untimed' });
+      recordGame({ kind: 'bot', me: mw ? 'w' : 'b', w: mw ? me : botName, b: mw ? botName : me, result, reason, sans: chess.history(), tcl: T ? `${T.m}+${T.inc}` : 'Untimed', ...(bot.special === 'brilliant' ? { bf: [...bf].filter(([i, s]) => chess.history()[i] === s).map(([i]) => i) } : {}) });
     };
     let evBar = null, evFen = '', evTok = 0;
     if (S.evalbar) { evBar = evalBarEl(); const bw = ui.board.el.parentElement, gr = bw.parentElement; gr.style.gridTemplateColumns = 'auto auto minmax(280px,360px)'; gr.insertBefore(h('div', { class: 'evalcol' }, evBar), bw); }
@@ -850,6 +886,7 @@ function vComputer() {
       const r = await botMove(chess.fen(), bot); if (my !== token || over) return; thinking = false;
       if (!r || chess.turn() === mine) return render();
       let m2; try { m2 = chess.move(r); } catch { const lg = chess.moves({ verbose: true }); m2 = chess.move(lg[0]); }
+      if (r.brill) bf.set(chess.history().length - 1, m2.san);
       settle(); moveSound(m2.san); render(); if (chess.isGameOver()) return finish();
       if (pre && chess.turn() === mine) { const p = pre; clearPre(); let mv; try { mv = chess.move({ from: p.from, to: p.to, promotion: p.promo || 'q' }); } catch {} if (mv) { settle(); moveSound(mv.san); afterMove(); } }
     }
@@ -1005,7 +1042,7 @@ const mySide = (g) => g.me || (nameOf(g.b) === ME.name && nameOf(g.w) !== ME.nam
 function saveReviewSummary(sans, res) {
   const key = sans.join(' '); const g = ME.hist.find(x => x.sans && x.sans.join(' ') === key); if (!g) return;
   const r1 = (v) => +v.toFixed(1);
-  g.rv = { aw: r1(res.acc.w), ab: r1(res.acc.b), ew: res.elo.w, eb: res.elo.b, bw: res.counts.w.brilliant || 0, bb: res.counts.b.brilliant || 0, pw: res.ph.w, pb: res.ph.b };
+  g.rv = { aw: r1(res.acc.w), ab: r1(res.acc.b), ew: res.elo.w, eb: res.elo.b, bw: res.counts.w.brilliant || 0, bb: res.counts.b.brilliant || 0, pw: res.ph.w, pb: res.ph.b, at: res.cls.flatMap((c, i) => c.t === 'brilliant' ? [i] : []) };
   if (isCloud) BE.addGame(g); saveMe();
 }
 function evalBarEl() { return h('div', { class: 'evalbar' }, h('div', { style: 'height:50%' }), h('span', {}, '0.0')); }
@@ -1014,7 +1051,7 @@ function setEvalBar(bar, wp, txt) {
   const whiteSide = flip ? 'top' : 'bottom', blackSide = flip ? 'bottom' : 'top'; const w = wp >= 50;
   sp.style[whiteSide] = w ? '3px' : 'auto'; sp.style[blackSide] = w ? 'auto' : '3px';
 }
-let wantReview = false;
+let wantReview = false, wantPly = null;
 function opLine(ui) { const el = h('div', { class: 'oline' }); ui.extra.append(el); return (sans) => loadBook().then(() => { if (!el.isConnected) return; const r = lookupOpening(sans); el.replaceChildren(r.opening ? h('span', {}, h('b', {}, r.opening.eco), ' ' + r.opening.name) : h('span', { class: 'dim' }, sans.length ? '' : 'Opening: starting position'), sans.length ? h('span', { class: 'dim' }, r.bookPlies === sans.length ? ' · in book' : ` · left book at move ${Math.floor(r.bookPlies / 2) + 1}`) : ''); el.hidden = !r.opening && !sans.length; }).catch(() => {}); }
 
 /* ============ ANALYSIS ============ */
@@ -1111,6 +1148,7 @@ function vAnalysis(pgn) {
   ev.insertBefore(h('div', { class: 'evalcol' }, evalBar), wrap);
   render();
   if (pgn) load(pgn);
+  if (wantPly != null) { const p = wantPly; wantPly = null; set(p); }
   if (wantReview) { wantReview = false; if (sans.length >= 2) runReview(); }
 }
 
