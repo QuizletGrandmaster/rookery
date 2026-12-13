@@ -719,13 +719,19 @@ function vFish() {
   };
   const stat = (v, l) => h('div', { class: 'stat' }, h('b', {}, String(v)), h('span', {}, l));
   const RES = { w: 'Won', l: 'Lost', d: 'Draw' };
+  const nums = (r, b) => [stat(r.w, 'wins'), stat(r.l, 'losses'), stat(r.d, 'draws'), stat(b, 'brilliant moves')];
+  const totals = h('div', { class: 'stats' }, ...nums(n, moves.length)), note = h('p', { class: 'dim small', style: 'margin:0' }, 'The record is from the fish’s side and counts your games against it.');
+  BE.fishRecord().then((r) => {
+    if (!r || route.p !== 'fish') return;
+    totals.replaceChildren(...nums(r, r.b));
+    note.textContent = `All players, from the fish’s side. Against you: ${n.w} won · ${n.l} lost · ${n.d} drawn · ${moves.length} brilliant.`;
+  });
   view.append(h('div', { class: 'stack' },
     h('div', { class: 'card' }, h('div', { class: 'row', style: 'margin-top:0;align-items:center' }, h('div', { class: 'avatar', style: 'width:64px;height:64px' }, h('i', { class: 'wQ', style: 'width:46px;height:46px' })),
       h('div', { style: 'flex:1;min-width:180px' }, h('div', { style: 'font-size:22px;font-weight:700' }, name + ' · 1200+'), h('div', { class: 'dim small' }, BOTS.find(b => b.name === name).blurb)),
       h('button', { class: 'primary', onclick: () => go('computer', name) }, 'Play ' + name))),
-    h('div', { class: 'stats' }, stat(n.w, 'wins'), stat(n.l, 'losses'), stat(n.d, 'draws'), stat(moves.length, 'brilliant moves')),
-    h('p', { class: 'dim small', style: 'margin:0' }, 'The record is from the fish’s side and counts your games against it.'),
-    h('div', { class: 'card' }, h('h2', {}, 'Brilliant moves'),
+    totals, note,
+    h('div', { class: 'card' }, h('h2', {}, 'Brilliant moves against you'),
       moves.length ? h('div', { class: 'live', style: 'grid-template-columns:repeat(auto-fill,minmax(190px,1fr))' }, ...moves.slice(0, 24).map(card)) : h('div', { class: 'dim small', style: 'margin-top:8px' }, 'None yet. When it sacrifices a piece against you, the position shows up here.'),
       moves.length > 24 ? h('p', { class: 'dim small' }, `Showing the latest 24 of ${moves.length}.`) : ''),
     h('div', { class: 'card' }, h('h2', {}, 'Games'),
@@ -870,6 +876,7 @@ function vComputer(pick) {
       else if (resigned) { result = mw ? '0-1' : '1-0'; reason = 'Resigned'; }
       else if (chess.isCheckmate()) { result = chess.turn() === 'w' ? '0-1' : '1-0'; reason = 'Checkmate'; }
       else if (chess.isStalemate()) reason = 'Stalemate'; else if (chess.isThreefoldRepetition()) reason = 'Repetition'; else if (chess.isInsufficientMaterial()) reason = 'Insufficient material'; else reason = '50-move rule';
+      if (bot.special === 'brilliant' && !abandon && chess.history().length >= 4) BE.addFishResult(result === '1/2-1/2' ? 'd' : (result === '1-0') === mw ? 'l' : 'w', [...bf].filter(([i, s]) => chess.history()[i] === s).length);
       recordGame({ kind: 'bot', me: mw ? 'w' : 'b', w: mw ? me : botName, b: mw ? botName : me, result, reason, sans: chess.history(), tcl: T ? `${T.m}+${T.inc}` : 'Untimed', ...(bot.special === 'brilliant' ? { bf: [...bf].filter(([i, s]) => chess.history()[i] === s).map(([i]) => i) } : {}) });
     };
     let evBar = null, evFen = '', evTok = 0;

@@ -58,6 +58,7 @@ The site appears at `https://YOURNAME.github.io/REPO/`.
 * Profile values are range-checked (ratings 100–4000, deviation 30–350); win/loss/draw counts can only go up, by at most 3 per write.
 * A rating can only change in the same write that records finished games, by at most 300 points per time control, and at most once every 10 seconds (checked against the server clock).
 * Live games: only the two players can write moves/results/draw/rematch messages; anyone signed in can post short chat lines; message types and sizes are validated, and game offers can't be sent to yourself.
+* Brilliantfish’s shared record (`bots/brilliantfish`) can be read by anyone signed in; each write can only add one game and up to 20 brilliant moves. The rules cannot check that the game was really played.
 * Optional extra hardening in the console: turn on **App Check** (reCAPTCHA v3) so only your site can talk to Firebase, and keep Authentication's **email enumeration protection** on.
 
 ## Honest limitations

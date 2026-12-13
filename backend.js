@@ -92,6 +92,19 @@ async function loadTop(cat, n) {
   const out = []; for (const d of (await F.getDocs(q)).docs) { const x = d.data(); if (!x.last || !x.last[cat] || !x.name) continue; out.push({ uid: d.id, name: x.name, rating: Math.round(x.ratings[cat]), prov: (x.rd && x.rd[cat] || 350) > 110, w: x.stats.w, d: x.stats.d, l: x.stats.l }); if (out.length >= n) break; }
   return out;
 }
+/* Brilliantfish's record for all players: one shared counter doc (w/l/d from the fish's side, b = brilliant moves).
+   Costs one write per finished game against it and one read per profile visit (cached for a minute). */
+let fishCache = null;
+export async function addFishResult(outcome, brilliant) {
+  if (state.mode !== 'cloud') return;
+  const n = (k) => F.increment(outcome === k ? 1 : 0);
+  try { await F.setDoc(F.doc(db, 'bots', 'brilliantfish'), { w: n('w'), l: n('l'), d: n('d'), b: F.increment(Math.min(20, brilliant)) }, { merge: true }); fishCache = null; } catch (e) { console.warn('could not update the Brilliantfish record', e); }
+}
+export async function fishRecord() { // null = not available (demo mode, offline, or rules not published)
+  if (state.mode !== 'cloud') return null;
+  if (fishCache && Date.now() - fishCache.t < 60000) return fishCache.rec;
+  try { const s = await F.getDoc(F.doc(db, 'bots', 'brilliantfish')); const rec = { w: 0, l: 0, d: 0, b: 0, ...(s.exists() ? s.data() : {}) }; fishCache = { t: Date.now(), rec }; return rec; } catch (e) { console.warn('could not load the Brilliantfish record', e); return null; }
+}
 export async function deleteGames(ids) { if (state.mode !== 'cloud') return; for (const id of ids) { try { await F.deleteDoc(F.doc(db, 'users', user.uid, 'games', String(id))); } catch {} } }
 
 /* ------------------------------------------------------------------ usernames */

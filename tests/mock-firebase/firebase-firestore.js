@@ -20,7 +20,8 @@ export const where = (f, op, v) => ({ w: [f, op, v] }); export const orderBy = (
 export const query = (c, ...cs) => ({ ...c, filters: cs.filter(x => x.w).map(x => x.w), orders: cs.filter(x => x.o).map(x => x.o), lim: (cs.find(x => x.l) || {}).l });
 export const getDoc = async (r) => { const d = load()[r.path]; return d ? snapDoc(r.path, d) : { exists: () => false, data: () => undefined, id: r.id }; };
 export const getDocs = async (q) => { const docs = evalTarget(q, load()); return { docs, empty: !docs.length }; };
-export const setDoc = async (r, data, opt) => put(r.path, (db) => { db[r.path] = opt && opt.merge && db[r.path] ? { ...db[r.path], ...JSON.parse(JSON.stringify(data)) } : JSON.parse(JSON.stringify(data)); });
+export const increment = (n) => ({ __inc: n });
+export const setDoc = async (r, data, opt) => put(r.path, (db) => { for (const k in data) if (data[k] && data[k].__inc !== undefined) data = { ...data, [k]: ((db[r.path] || {})[k] || 0) + data[k].__inc }; db[r.path] = opt && opt.merge && db[r.path] ? { ...db[r.path], ...JSON.parse(JSON.stringify(data)) } : JSON.parse(JSON.stringify(data)); });
 export const addDoc = async (c, data) => { const id = Math.random().toString(36).slice(2, 12); put(c.path + '/' + id, (db) => { db[c.path + '/' + id] = JSON.parse(JSON.stringify(data)); }); return { id }; };
 export const deleteDoc = async (r) => put(r.path, (db) => { delete db[r.path]; });
 export const runTransaction = async (db, fn) => { const tx = { get: async (r) => getDoc(r), set: (r, d) => setDoc(r, d), update: (r, d) => put(r.path, (x) => { x[r.path] = { ...(x[r.path] || {}), ...JSON.parse(JSON.stringify(d)) }; }), delete: (r) => deleteDoc(r) }; return fn(tx); };

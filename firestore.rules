@@ -124,6 +124,27 @@ service cloud.firestore {
       allow read, delete: if isOwner(uid);
     }
 
+    /* ------- Brilliantfish's shared record ------- */
+    // Each write adds exactly one finished game (and at most 20 brilliant moves). It cannot tell whether
+    // the game was really played, so a determined cheater could pad the numbers one game at a time.
+    match /bots/brilliantfish {
+      function fishShape(d) {
+        return d.keys().hasOnly(['w', 'l', 'd', 'b']) && d.keys().hasAll(['w', 'l', 'd', 'b'])
+          && d.w is int && d.l is int && d.d is int && d.b is int;
+      }
+      allow read: if signedIn();
+      allow create: if signedIn() && fishShape(request.resource.data)
+        && request.resource.data.w >= 0 && request.resource.data.l >= 0 && request.resource.data.d >= 0
+        && request.resource.data.w + request.resource.data.l + request.resource.data.d == 1
+        && request.resource.data.b >= 0 && request.resource.data.b <= 20;
+      allow update: if signedIn() && fishShape(request.resource.data)
+        && request.resource.data.w >= resource.data.w && request.resource.data.l >= resource.data.l
+        && request.resource.data.d >= resource.data.d
+        && request.resource.data.w + request.resource.data.l + request.resource.data.d == resource.data.w + resource.data.l + resource.data.d + 1
+        && request.resource.data.b >= resource.data.b && request.resource.data.b <= resource.data.b + 20;
+      allow delete: if false;
+    }
+
     /* ---------------- live games ---------------- */
     function gamePlayers(gid) { return get(/databases/$(database)/documents/games/$(gid)).data.p; }
     match /games/{gid} {
