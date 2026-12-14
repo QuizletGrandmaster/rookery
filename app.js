@@ -728,7 +728,7 @@ function vFish() {
   });
   view.append(h('div', { class: 'stack' },
     h('div', { class: 'card' }, h('div', { class: 'row', style: 'margin-top:0;align-items:center' }, h('div', { class: 'avatar', style: 'width:64px;height:64px' }, h('i', { class: 'wQ', style: 'width:46px;height:46px' })),
-      h('div', { style: 'flex:1;min-width:180px' }, h('div', { style: 'font-size:22px;font-weight:700' }, name + ' · 1200+'), h('div', { class: 'dim small' }, BOTS.find(b => b.name === name).blurb)),
+      h('div', { style: 'flex:1;min-width:180px' }, h('div', { style: 'font-size:22px;font-weight:700' }, name + ' · ' + bElo(BOTS.find(b => b.name === name))), h('div', { class: 'dim small' }, BOTS.find(b => b.name === name).blurb)),
       h('button', { class: 'primary', onclick: () => go('computer', name) }, 'Play ' + name))),
     totals, note,
     h('div', { class: 'card' }, h('h2', {}, 'Brilliant moves against you'),
@@ -766,7 +766,7 @@ const BOTS = [
   { elo: 2600, name: 'Ada', band: 'Maximum', key: 'wQ', blurb: 'Grandmaster level.', elo2: 2600 },
   { elo: 2800, name: 'Iris', band: 'Maximum', key: 'wQ', blurb: 'Super-grandmaster level.', elo2: 2800 },
   { elo: 3190, name: 'Stockfish', band: 'Maximum', key: 'wK', blurb: 'Full strength, no handicap.', elo2: 3190 },
-  { elo: 1200, label: '1200+', name: 'Brilliantfish', band: 'Special', key: 'wQ', blurb: 'Plays like a 1200 — until it sees a sacrifice. Then it goes for it, flashy and fearless.', skill: 0, depth: 5, rand: .05, ms: 350, special: 'brilliant' },
+  { elo: 1600, label: '1600+', name: 'Brilliantfish', band: 'Special', key: 'wQ', blurb: 'Plays like a 1600 — until it sees a sacrifice. Then it goes for it, flashy and fearless.', elo2: 1600, special: 'brilliant' },
   { elo: 0, label: '???', name: 'Worstfish', band: 'Special', key: 'wP', blurb: 'Checks every legal move and plays the worst one. Can you lose to it? Can you win?', special: 'worst' },
 ];
 const bElo = (b) => b.label || b.elo;
