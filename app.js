@@ -383,6 +383,7 @@ const IC = {
   sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
   user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>', clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   fish: '<path d="M2 12s3.5-6 9-6c4 0 7 3.5 8 6-1 2.5-4 6-8 6-5.5 0-9-6-9-6z"/><path d="M19 12l3-4v8z"/><circle cx="7" cy="11" r=".8"/>',
+  expand: '<path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5"/>', shrink: '<path d="M3 8h5V3M21 8h-5V3M16 21v-5h5M8 21v-5H3"/>',
   menu: '<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>', search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
   palette: '<circle cx="13.5" cy="6.5" r=".6"/><circle cx="17.5" cy="10.5" r=".6"/><circle cx="8.5" cy="7.5" r=".6"/><circle cx="6.5" cy="12.5" r=".6"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.5 1.5-1.5H16c3.3 0 6-2.7 6-6 0-4.9-4.5-9-10-9z"/>',
   zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>', flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.4 1-3 0 1.4 1 2.5 2.5 2.5z"/>',
@@ -418,6 +419,7 @@ function every(fn, ms) { const i = setInterval(fn, ms); cleanups.push(() => clea
 function onWin(ev, fn) { window.addEventListener(ev, fn); cleanups.push(() => window.removeEventListener(ev, fn)); }
 function go(p = 'play', arg, fromHash) {
   p = ALIAS[p] || p;
+  if (p !== 'game') setFs(false);
   cleanups.forEach(f => f()); cleanups = []; route = { p, arg };
   if (!fromHash && p !== 'game' && location.hash.slice(1) !== p) { navLock = true; try { location.hash = p; } catch { navLock = false; } }
   document.querySelectorAll('#side nav a').forEach(a => a.classList.toggle('on', a.dataset.r === p || (p === 'game' && a.dataset.r === 'play')));
@@ -465,11 +467,27 @@ function drawMoves(ui, sans, cur, onPick, marks) {
       h('span', { class: 'm' + (cur === i + 1 ? ' cur' : ''), onclick: () => onPick(i + 1) }, sans[i], bd(i)),
       sans[i + 1] ? h('span', { class: 'm' + (cur === i + 2 ? ' cur' : ''), onclick: () => onPick(i + 2) }, sans[i + 1], bd(i + 1)) : h('span')));
   }
-  const c = el.querySelector('.cur'); if (c) c.scrollIntoView({ block: 'nearest' }); else if (cur === sans.length) el.scrollTop = el.scrollHeight;
+  const c = el.querySelector('.cur'); // scroll the list itself only: scrollIntoView would drag the whole page down on phones
+  if (c) { const r = c.getBoundingClientRect(), box = el.getBoundingClientRect(); if (r.bottom > box.bottom) el.scrollTop += r.bottom - box.bottom; else if (r.top < box.top) el.scrollTop -= box.top - r.top; }
+  else if (cur === sans.length) el.scrollTop = el.scrollHeight;
 }
+/* ---- fullscreen: our own full-window layout (works on iPhone), plus the browser's fullscreen where it exists ---- */
+let nativeFs = false;
+function setFs(on) {
+  if (document.body.classList.contains('fs') === on) return;
+  document.body.classList.toggle('fs', on);
+  document.querySelectorAll('.fsbtn').forEach(paintFs);
+  const el = document.documentElement;
+  if (on) { const req = el.requestFullscreen || el.webkitRequestFullscreen; if (req) Promise.resolve(req.call(el)).then(() => { nativeFs = true; }).catch(() => {}); }
+  else if (nativeFs) { nativeFs = false; const exit = document.exitFullscreen || document.webkitExitFullscreen; if (document.fullscreenElement || document.webkitFullscreenElement) Promise.resolve(exit.call(document)).catch(() => {}); }
+}
+function paintFs(b) { const on = document.body.classList.contains('fs'); b.title = on ? 'Exit fullscreen' : 'Fullscreen'; b.setAttribute('aria-label', b.title); b.replaceChildren(ic(on ? 'shrink' : 'expand')); }
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { if (nativeFs && !document.fullscreenElement && !document.webkitFullscreenElement) { nativeFs = false; setFs(false); } });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#modal').hidden) setFs(false); });
 function navButtons(ui, get, set) {
   const mk = (l, f) => h('button', { onclick: f }, l);
   ui.navEl.replaceChildren(mk('⏮', () => set(0)), mk('◀', () => set(get().ply - 1)), mk('▶', () => set(get().ply + 1)), mk('⏭', () => set(get().len)));
+  const fsb = h('button', { class: 'fsbtn', onclick: () => setFs(!document.body.classList.contains('fs')) }); paintFs(fsb); ui.navEl.append(fsb);
   const key = (e) => {
     if (/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
     if (e.key === 'ArrowLeft') set(get().ply - 1); else if (e.key === 'ArrowRight') set(get().ply + 1);
