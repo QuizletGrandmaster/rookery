@@ -2,6 +2,7 @@ import { Stockfish } from './sf.js';
 import { loadBook, bookReady, inBook, nameAt, bookMoves, lookupOpening } from './book.js';
 import { Chess } from './vendor/chess.js';
 import * as BE from './backend.js';
+import { ADS } from './ads-config.js';
 const CLOUD = await BE.init(); // signs the player in (or falls back to local demo mode) before anything reads saved data
 const isCloud = CLOUD.mode === 'cloud';
 import { Board } from './board.js';
@@ -427,11 +428,23 @@ function go(p = 'play', arg, fromHash) {
   $('#ptitle').textContent = p === 'game' ? 'Game' : pg ? pg.t : 'Rookery'; $('#psub').textContent = p === 'game' ? (G && G.role ? `${tcName(G.time, G.inc)} · ${G.rated ? 'Rated' : 'Casual'}` : 'Spectating') : pg ? pg.d : '';
   view.replaceChildren(); $('#modal').hidden = true;
   ({ play: vHome, game: vGame, computer: vComputer, analysis: vAnalysis, openings: vOpenings, puzzles: vPuzzles, coaches: vCoaches, watch: vWatch, fish: vFish, leaderboard: vLeaderboard, boards: () => vThemes('boards'), pieces: () => vThemes('pieces'), colors: () => vThemes('colors'), options: () => vThemes('options'), profile: vUser, history: vHistory }[p] || vHome)(arg);
+  if (AD_PAGES.includes(p)) addAd();
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', () => { if (navLock) { navLock = false; return; } const p = ALIAS[location.hash.slice(1)] || location.hash.slice(1); if (PAGES.some(x => x.r === p)) go(p, undefined, true); });
 
 /* ============ shared game UI ============ */
+/* ---- ads: nothing is shown or loaded until ads-config.js is filled in (?ads=preview shows the empty spaces) ---- */
+const AD_PREVIEW = new URLSearchParams(location.search).get('ads') === 'preview';
+const AD_PAGES = ['play', 'leaderboard', 'history']; // plus every game board
+function addAd() {
+  if (!(ADS.client && ADS.slot) && !AD_PREVIEW) return;
+  if (AD_PREVIEW) return view.append(h('div', { class: 'adbox preview' }, 'Ad space'));
+  if (!document.querySelector('script[data-ads]')) document.head.append(h('script', { async: 'async', crossorigin: 'anonymous', 'data-ads': '1', src: 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + encodeURIComponent(ADS.client) }));
+  const ins = h('ins', { class: 'adsbygoogle', style: 'display:block;width:100%;height:90px', 'data-ad-client': ADS.client, 'data-ad-slot': ADS.slot });
+  view.append(h('div', { class: 'adbox' }, ins));
+  try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch {} // an ad blocker must never break the page
+}
 function gameUI({ orientation = 'w', clocks = true } = {}) {
   const mkBar = () => { const av = h('div', { class: 'av' }), nm = h('span', { class: 'nm' }), rt = h('span', { class: 'rt' }), cap = h('span', { class: 'cap' }), clock = h('div', { class: 'clock' }, '--:--'); if (!clocks) clock.style.display = 'none'; return { el: h('div', { class: 'pbar' }, av, h('div', { class: 'who' }, nm, rt), cap, clock), av, nm, rt, cap, clock }; };
   const top = mkBar(), bot = mkBar();
@@ -442,7 +455,7 @@ function gameUI({ orientation = 'w', clocks = true } = {}) {
   const ctrl = h('div', { class: 'ctrl' });
   const extra = h('div');
   const root = h('div', { class: 'game' }, h('div', { class: 'bwrap' }, top.el, bel, bot.el), h('div', { class: 'side' }, status, movesEl, navEl, ctrl, extra));
-  view.replaceChildren(root);
+  view.replaceChildren(root); addAd(); // under the whole game, so it never covers the board or controls
   const board = new Board(bel, { orientation, coords: S.coords }); ACTIVE_BOARD = board;
   onWin('themechange', () => board.setCoords(S.coords));
   const ui = { root, board, top, bot, status, movesEl, navEl, ctrl, extra, bars: { w: bot, b: top } };
