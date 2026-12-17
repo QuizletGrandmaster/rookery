@@ -74,7 +74,7 @@ export async function flushNow() {
   try {
     if (keys.includes('me')) {
       const me = JSON.parse(latest.me || raw.get('me') || '{}');
-      await F.setDoc(F.doc(db, 'users', user.uid), { ...clean({ name: me.name, ratings: me.ratings, rd: me.rd, last: me.last || {}, stats: me.stats, ver: 2, created: profile && profile.created || Date.now(), updated: Date.now() }), rt: F.serverTimestamp() });
+      await F.setDoc(F.doc(db, 'users', user.uid), { ...clean({ name: me.name, ratings: me.ratings, rd: me.rd, last: me.last || {}, stats: me.stats, ...(me.avatar ? { avatar: me.avatar } : {}), ...(me.frame ? { frame: me.frame } : {}), ver: 2, created: profile && profile.created || Date.now(), updated: Date.now() }), rt: F.serverTimestamp() });
     }
     const kv = {}; for (const k of keys) if (SYNC_PRIVATE.includes(k)) { const v = latest[k] ?? raw.get(k); if (v != null) kv[k] = v; }
     if (Object.keys(kv).length) await F.setDoc(F.doc(db, 'users', user.uid, 'private', 'kv'), kv, { merge: true });
@@ -87,9 +87,11 @@ export async function topPlayers(cat, n = 100, force = false) { // global leader
   const c = lbCache[cat]; if (!force && c && Date.now() - c.t < 120000) return c.rows;
   const rows = await loadTop(cat, n); lbCache[cat] = { t: Date.now(), rows }; return rows;
 }
+export const cachedTop = (cat) => (lbCache[cat] || {}).rows || null;
+export async function allTops() { const o = {}; for (const c of CATS) o[c] = await topPlayers(c, 100); return o; } // 4 lists, cached 2 min
 async function loadTop(cat, n) {
   const q = F.query(F.collection(db, 'users'), F.orderBy('ratings.' + cat, 'desc'), F.limit(n * 2));
-  const out = []; for (const d of (await F.getDocs(q)).docs) { const x = d.data(); if (!x.last || !x.last[cat] || !x.name) continue; out.push({ uid: d.id, name: x.name, rating: Math.round(x.ratings[cat]), prov: (x.rd && x.rd[cat] || 350) > 110, w: x.stats.w, d: x.stats.d, l: x.stats.l }); if (out.length >= n) break; }
+  const out = []; for (const d of (await F.getDocs(q)).docs) { const x = d.data(); if (!x.last || !x.last[cat] || !x.name) continue; out.push({ uid: d.id, name: x.name, rating: Math.round(x.ratings[cat]), avatar: x.avatar || '', frame: x.frame || '', prov: (x.rd && x.rd[cat] || 350) > 110, w: x.stats.w, d: x.stats.d, l: x.stats.l }); if (out.length >= n) break; }
   return out;
 }
 /* Brilliantfish's record for all players: one shared counter doc (w/l/d from the fish's side, b = brilliant moves).

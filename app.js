@@ -669,20 +669,79 @@ function accountPanel() {
 function vUser() {
   const st = ME.stats, tot = st.w + st.l + st.d || 1;
   const ni = h('input', { value: ME.name, maxlength: 18, style: 'flex:1;min-width:180px' });
+  let tops = null; const bannerBox = h('div'), avBox = h('div'), frameGrid = h('div', { class: 'frames' });
+  const fileIn = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { ME.avatar = await toAvatar(f); saveMe(); drawProfile(); toast('Picture saved'); } catch (x) { toast(x.message || 'Could not use that picture'); } } });
+  function drawProfile() {
+    avBox.replaceChildren(myFrame(92)); bannerBox.replaceChildren(rankBanner(tops));
+    frameGrid.replaceChildren(...FRAMES.map(f => { const open = !f.lock || HELD.includes(f.lock), on = (ME.frame || 'classic') === f.id;
+      return h('button', { class: 'ftile' + (on ? ' on' : '') + (open ? '' : ' lock'), title: open ? f.n : `Be #1 in ${CATN[f.lock]} to unlock`, onclick: () => { if (!open) return toast(`Reach #1 in ${CATN[f.lock]} to unlock this frame`); ME.frame = f.id; saveMe(); drawProfile(); } },
+        pf({ avatar: ME.avatar, frame: f.id }, 60), h('span', {}, f.n), open ? '' : h('em', {}, '🔒 #1 ' + CATN[f.lock])); }));
+    refreshSide();
+  }
+  drawProfile();
+  if (isCloud) BE.allTops().then((t) => { if (route.p !== 'profile') return; tops = t; HELD = Object.keys(t).filter(c => t[c][0] && t[c][0].uid === CLOUD.uid); try { localStorage.setItem('held', JSON.stringify(HELD)); } catch {} drawProfile(); }).catch(() => { tops = {}; drawProfile(); });
   const save = async () => {
     if (isCloud) { const n = ni.value.trim(); try { await BE.claimName(n); } catch (e) { return toast(e.message || 'Could not change name'); } ME.name = n; saveMe(); publish(); refreshSide(); toast('Username saved'); return; }
     const n = ni.value.replace(/[^\w \-.]/g, '').trim().slice(0, 18); if (n.length >= 2) { ME.name = n; saveMe(); publish(); refreshSide(); toast('Name saved'); } else toast('Name must be at least 2 characters');
   };
   ni.onkeydown = (e) => { if (e.key === 'Enter') save(); };
   view.append(h('div', { class: 'stack', style: 'max-width:900px' }, isCloud ? '' : demoNotice(),
-    h('div', { class: 'card' }, h('div', { style: 'display:flex;gap:16px;align-items:center;flex-wrap:wrap' }, h('div', { class: 'avatar', style: 'width:64px;height:64px;border-radius:16px' }, h('i', { class: 'wN', style: 'width:46px;height:46px' })),
+    bannerBox,
+    h('div', { class: 'card' }, h('div', { style: 'display:flex;gap:16px;align-items:center;flex-wrap:wrap' }, avBox,
       h('div', { style: 'flex:1' }, h('h1', { style: 'margin:0' }, ME.name), h('div', { class: 'dim' }, `${st.w + st.l + st.d} games played`))),
       h('div', { class: 'row', style: 'margin-top:16px' }, ni, h('button', { onclick: save }, 'Change name'))),
+    h('div', { class: 'card' }, h('h2', {}, 'Profile picture'),
+      h('div', { class: 'row', style: 'margin-top:8px;align-items:center' }, h('button', { class: 'primary', onclick: () => fileIn.click() }, 'Upload a picture'), ME.avatar ? h('button', { onclick: () => { delete ME.avatar; saveMe(); drawProfile(); } }, 'Remove') : '', h('span', { class: 'dim small' }, 'Any image from your device. It is cropped to a square and shrunk to fit.')), fileIn,
+      h('h2', { style: 'margin-top:18px' }, 'Frame'), frameGrid),
     h('div', { class: 'stats' }, ...Object.entries(ME.ratings).map(([k, v]) => h('div', { class: 'stat' }, h('span', {}, ic(TCG.find(t => t[0].toLowerCase() === k)[1]), k), h('b', {}, v, provisional(k) ? h('span', { class: 'dim', title: 'Provisional — your rating is still settling. It adjusts faster early on, and after a long break.', style: 'font-size:.6em;margin-left:2px' }, '?') : '')))),
     h('div', { class: 'card' }, h('h2', {}, 'Results'),
       h('div', { style: 'display:flex;height:14px;border-radius:99px;overflow:hidden;background:var(--surface3)' }, h('div', { style: `width:${st.w / tot * 100}%;background:var(--accent)` }), h('div', { style: `width:${st.d / tot * 100}%;background:var(--dim2)` }), h('div', { style: `width:${st.l / tot * 100}%;background:var(--red)` })),
       h('div', { class: 'row', style: 'gap:22px' }, h('span', { class: 'res-win' }, `${st.w} won`), h('span', { class: 'dim' }, `${st.d} drawn`), h('span', { class: 'res-loss' }, `${st.l} lost`))),
     h('p', { class: 'dim small' }, 'Ratings and history are stored in this browser only.')));
+}
+/* ============ PROFILE PICTURES, FRAMES AND RANK BANNERS ============ */
+const CATN = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', classical: 'Classical' };
+const FRAMES = [
+  { id: 'classic', n: 'Classic' }, { id: 'sunset', n: 'Sunset' }, { id: 'ocean', n: 'Ocean' }, { id: 'aurora', n: 'Aurora' }, { id: 'candy', n: 'Candy' }, { id: 'neon', n: 'Neon' },
+  { id: 'fire', n: 'Fire' }, { id: 'ice', n: 'Frost' }, { id: 'forest', n: 'Forest' }, { id: 'galaxy', n: 'Galaxy' }, { id: 'rainbow', n: 'Rainbow' }, { id: 'lava', n: 'Lava' },
+  { id: 'k-bullet', n: 'Bullet Crown', lock: 'bullet' }, { id: 'k-blitz', n: 'Blitz Crown', lock: 'blitz' }, { id: 'k-rapid', n: 'Rapid Crown', lock: 'rapid' }, { id: 'k-classical', n: 'Classical Crown', lock: 'classical' },
+];
+const FRAME = (id) => FRAMES.find(f => f.id === id) || FRAMES[0];
+let HELD = (() => { try { return JSON.parse(ls('held') || '[]'); } catch { return []; } })(); // categories where you are #1 (remembered for the sidebar)
+const okAvatar = (a) => typeof a === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(a) && a.length < 20000;
+/* A locked frame only shows while its owner really is #1 — `ok` is decided by the caller from leaderboard data. */
+function pf(p, size, ok = true) {
+  const f = FRAME(p.frame), id = f.lock && !ok ? 'classic' : f.id;
+  return h('div', { class: 'pf fr-' + id, style: `--s:${size}px` }, h('div', { class: 'pfi' }, okAvatar(p.avatar) ? h('img', { src: p.avatar, alt: '', draggable: 'false' }) : h('i', { class: 'wN' })));
+}
+const myFrame = (size) => pf(ME, size, !FRAME(ME.frame).lock || HELD.includes(FRAME(ME.frame).lock));
+async function toAvatar(file) {
+  const url = URL.createObjectURL(file), img = new Image();
+  try {
+    await new Promise((r, j) => { img.onload = r; img.onerror = () => j(new Error('That file is not an image the browser can read')); img.src = url; });
+    const s = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 128, 128); x.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, 128, 128);
+    for (let q = .86; q > .25; q -= .1) { const d = c.toDataURL('image/jpeg', q); if (d.length < 15000) return d; }
+    throw new Error('That picture is too detailed to shrink — try another');
+  } finally { URL.revokeObjectURL(url); }
+}
+const BANNERS = [
+  { max: 1, id: 'champ', t: 'Champion', e: '👑', sub: 'The best player in the world at this speed' },
+  { max: 3, id: 'podium', t: 'On the podium', e: '🏆', sub: 'Top 3 on a leaderboard' },
+  { max: 10, id: 'elite', t: 'Elite', e: '💎', sub: 'Top 10 on a leaderboard' },
+  { max: 25, id: 'rising', t: 'Rising star', e: '🚀', sub: 'Top 25 on a leaderboard' },
+  { max: 100, id: 'ranked', t: 'Top 100', e: '⭐', sub: 'On a leaderboard' },
+  { max: Infinity, id: 'contender', t: 'Contender', e: '♟️', sub: 'Climb into the top 100 to earn a new banner' },
+];
+function rankBanner(tops) {
+  const me = isCloud ? CLOUD.uid : null, ranks = {};
+  if (tops && me) for (const c of Object.keys(tops)) { const i = tops[c].findIndex(r => r.uid === me); if (i >= 0) ranks[c] = i + 1; }
+  const best = Object.entries(ranks).sort((a, b) => a[1] - b[1])[0];
+  const b = best ? BANNERS.find(x => best[1] <= x.max) : BANNERS[BANNERS.length - 1];
+  return h('div', { class: 'banner bn-' + b.id },
+    h('div', { class: 'bn-e' }, b.e),
+    h('div', { class: 'bn-t' }, h('b', {}, b.t), h('span', {}, best ? `#${best[1]} in ${CATN[best[0]]} · ${b.sub}` : (isCloud ? (tops ? 'Finish a rated game to enter a leaderboard' : 'Loading your ranks…') : 'Sign in with an online account to get a rank'))),
+    h('div', { class: 'bn-r' }, ...Object.entries(ranks).sort((a, c) => a[1] - c[1]).map(([c, r]) => h('span', { class: 'bn-c' + (r === 1 ? ' one' : '') }, `${CATN[c]} #${r}`))));
 }
 /* ============ LEADERBOARD ============ */
 const LB = { cat: 'blitz' };
@@ -698,7 +757,7 @@ async function vLeaderboard() {
     const body = !isCloud ? h('div', { class: 'status', style: 'margin-top:14px' }, 'The global leaderboard needs an online account — you are in demo mode, so only this device exists. Set up Firebase (see the README) to share rankings.')
       : !rows.length ? h('p', { class: 'dim', style: 'margin-top:14px' }, 'Nobody has a rated ' + cat + ' game yet. Play a rated game to claim the first place!')
       : h('table', { style: 'margin-top:10px' }, h('tr', {}, ...['#', 'Player', 'Rating', 'Record'].map(x => h('th', {}, x))),
-        ...rows.map((r, i) => h('tr', { style: r.uid === me ? 'background:var(--surface2);font-weight:700' : '' }, h('td', { class: 'dim' }, i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1), h('td', {}, r.name, r.uid === me ? h('span', { class: 'tag a', style: 'margin-left:8px' }, 'You') : ''), h('td', {}, h('b', {}, r.rating), r.prov ? h('span', { class: 'dim', title: 'Provisional — few games or a long break', style: 'margin-left:3px' }, '?') : ''), h('td', { class: 'dim' }, `${r.w}W ${r.d}D ${r.l}L`))));
+        ...rows.map((r, i) => h('tr', { style: r.uid === me ? 'background:var(--surface2);font-weight:700' : '' }, h('td', { class: 'dim' }, i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1), h('td', {}, h('span', { class: 'lbp' }, pf(r, 34, !FRAME(r.frame).lock || (FRAME(r.frame).lock === cat && i === 0)), r.name), r.uid === me ? h('span', { class: 'tag a', style: 'margin-left:8px' }, 'You') : ''), h('td', {}, h('b', {}, r.rating), r.prov ? h('span', { class: 'dim', title: 'Provisional — few games or a long break', style: 'margin-left:3px' }, '?') : ''), h('td', { class: 'dim' }, `${r.w}W ${r.d}D ${r.l}L`))));
     box.replaceChildren(h('div', { class: 'card' }, tabs(), body,
       own < 0 && isCloud && ME.last[cat] ? h('p', { class: 'dim small', style: 'margin-top:12px' }, `You are not in the top ${rows.length} — your ${cat} rating is ${ME.ratings[cat]}.`) : '',
       h('p', { class: 'dim small', style: 'margin-top:12px' }, 'Only players who have finished a rated game in this mode are listed. A “?” marks a provisional rating (still settling).')));
@@ -1645,7 +1704,7 @@ function buildSidebar() {
 function refreshSide() {
   const uc = $('#ucard'); if (!uc) return;
   const best = Object.entries(ME.ratings).sort((a, b) => b[1] - a[1])[0];
-  uc.replaceChildren(h('div', { class: 'avatar' }, h('i', { class: 'wN' })), h('div', {}, h('div', { class: 'nmx' }, ME.name), h('div', { class: 'sub' }, `${best[0]} ${best[1]}`)));
+  uc.replaceChildren(myFrame(40), h('div', {}, h('div', { class: 'nmx' }, ME.name), h('div', { class: 'sub' }, `${best[0]} ${best[1]}`)));
   const np = $('#netpill'); if (np) np.replaceChildren(h('span', { class: 'dot' + (netState === 'ok' ? ' ok' : '') }), netState === 'ok' ? (isCloud ? (peers.length ? `Online · ${peers.length} searching or playing` : 'Online') : `Online · ${peers.length + 1} here`) : netState === 'offline' ? 'Offline (solo modes only)' : 'Connecting…');
   const lb = $('#liveBadge'); if (lb) { const n = liveGames().length; lb.hidden = !n; lb.textContent = n + ' live'; lb.classList.add('hot'); }
 }

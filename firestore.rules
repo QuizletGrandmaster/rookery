@@ -4,6 +4,7 @@ rules_version = '2';
 // Every request needs a signed-in user (guests are anonymous accounts). What the rules enforce:
 //   • you can only touch your own profile, games and settings
 //   • usernames are unique and a profile's name must be a username you own
+//   • a profile picture is a small JPEG (under 16 KB) and a frame is a short id
 //   • profile numbers are bounded: ratings 100–4000, deviation 30–350, stats only ever go up
 //   • a rating may only change in the same write that records a finished game (stats go up),
 //     by at most 300 points, and at most once every 10 seconds (server clock)
@@ -37,9 +38,11 @@ service cloud.firestore {
     }
     function nameOk(n) { return n is string && n.matches('^[A-Za-z0-9_-]{3,18}$'); }
     function profileShape(d) {
-      return d.keys().hasOnly(['name', 'ratings', 'rd', 'last', 'stats', 'ver', 'created', 'updated', 'rt'])
+      return d.keys().hasOnly(['name', 'ratings', 'rd', 'last', 'stats', 'ver', 'created', 'updated', 'rt', 'avatar', 'frame'])
         && d.keys().hasAll(['name', 'ratings', 'rd', 'stats'])
-        && nameOk(d.name) && ratingsOk(d.ratings) && rdsOk(d.rd) && statsOk(d.stats);
+        && nameOk(d.name) && ratingsOk(d.ratings) && rdsOk(d.rd) && statsOk(d.stats)
+        && (!('avatar' in d.keys()) || (d.avatar is string && d.avatar.size() <= 16000 && d.avatar.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]*$')))
+        && (!('frame' in d.keys()) || (d.frame is string && d.frame.matches('^[a-z0-9-]{1,20}$')));
     }
     function gamesTotal(s) { return s.w + s.l + s.d; }
     function dr(n, o, k) { return (n.ratings[k] - o.ratings[k]); }

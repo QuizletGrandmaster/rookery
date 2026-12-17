@@ -9,3 +9,6 @@
 
 ## Violet Outline piece set
 Added from an image supplied by the site owner (a 12-piece sprite sheet, cut into individual PNGs in `sets/violet.json`). Its original author and licence are not recorded here — add them if known, or replace the set if you cannot confirm you may redistribute it.
+
+## Profile frames and rank banners
+The frames and banners are original CSS gradients written for this project (no downloaded artwork). Profile pictures are whatever the player uploads from their own device.
