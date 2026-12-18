@@ -980,7 +980,8 @@ function vComputer(pick) {
     function afterMove() { render(); if (chess.isGameOver()) return finish(); if (chess.turn() !== mine) botTurn(); }
     async function botTurn() {
       const my = ++token; thinking = true; render();
-      const r = await botMove(chess.fen(), bot); if (my !== token || over) return; thinking = false;
+      let r = null; try { r = await botMove(chess.fen(), bot); } catch (e) { console.warn('bot move failed', e); } if (my !== token || over) return; thinking = false;
+      if (!r && chess.turn() !== mine) { const lg = chess.moves({ verbose: true }); if (lg.length) r = lg[Math.floor(Math.random() * lg.length)]; } // never leave the bot "thinking" with no move
       if (!r || chess.turn() === mine) return render();
       let m2; try { m2 = chess.move(r); } catch { const lg = chess.moves({ verbose: true }); m2 = chess.move(lg[0]); }
       if (r.brill) bf.set(chess.history().length - 1, m2.san);
@@ -1093,7 +1094,7 @@ function celebrateBrilliant(board, sq, san) {
   setTimeout(() => { document.body.classList.add('bfx-shake'); setTimeout(() => document.body.classList.remove('bfx-shake'), 650); }, 240);
 }
 function brilliantCheck(board, fenBefore, mv, col) { // evaluates only candidate sacrifices, so it is cheap
-  if (!S.fx || !mv || !isSacrifice(fenBefore, mv)) return; const key = fenBefore + mv.san; if (brSeen.has(key)) return; brSeen.add(key);
+  if (!S.fx || !mv) return; try { if (!isSacrifice(fenBefore, mv)) return; } catch { return; } const key = fenBefore + mv.san; if (brSeen.has(key)) return; brSeen.add(key);
   (async () => {
     try {
       const after = new Chess(fenBefore); after.move(mv.san); const me = (w) => col === 'w' ? w : 100 - w;
@@ -1445,7 +1446,7 @@ function vCoaches() {
     ui.board.o.canMove = (sq) => { if (over || busy || waiting || chess.turn() !== mine) return false; const p = ui.board.pieces.get(sq); return p && p.key[0] === mine; };
     ui.board.o.onMove = (from, to, promo) => {
       const fenB = chess.fen(); let mv; try { mv = chess.move({ from, to, promotion: promo || 'q' }); } catch { return; }
-      last = mv; arrows = []; moveSound(mv.san); render(); critique(mv, fenB);
+      last = mv; arrows = []; moveSound(mv.san); render(); critique(mv, fenB).catch((e) => { console.warn('coach review failed', e); if (token && !over) { busy = false; waiting = false; proceed(); } });
     };
     function prep() { const fen = chess.fen(); evB = null; if (!over) evalMulti(fen, 350).then(e => { if (chess.fen() === fen) evB = e; }).catch(() => {}); }
     async function critique(mv, fenB) {
@@ -1455,7 +1456,7 @@ function vCoaches() {
       const second = eb.lines[1], gap = second ? before - me(second.wp) : 0, mate = /#/.test(mv.san);
       let t = mate || (bestU === u && loss < .5) ? 'best' : loss <= 2 ? 'excellent' : loss <= 5 ? 'good' : loss <= 10 ? 'inaccuracy' : loss <= 20 ? 'mistake' : 'blunder';
       if (t === 'best' && gap >= 15 && before < 92 && after >= 30 && !mate) t = 'great';
-      if (['best', 'excellent', 'great'].includes(t) && loss <= 2 && before < 88 && after >= 45 && isSacrifice(fenB, mv)) t = 'brilliant';
+      if (['best', 'excellent', 'great'].includes(t) && loss <= 2 && before < 88 && after >= 45 && (() => { try { return isSacrifice(fenB, mv); } catch { return false; } })()) t = 'brilliant';
       const hist = chess.history(); let opening = null;
       if (bookReady()) { const r = lookupOpening(hist); if (r.bookPlies === hist.length) { t = 'book'; opening = r.opening; } }
       if (t === 'mistake' && loss >= 10 && before >= 70 && !(bestU === u)) { /* keep */ }
@@ -1479,10 +1480,11 @@ function vCoaches() {
     function undo(n) { token++; busy = false; log.forEach(e => delete e.btns); draw(); for (let i = 0; i < n; i++) chess.undo(); last = null; arrows = []; render(); prep(); }
     function proceed() { if (chess.isGameOver()) return finish(); botTurn(); }
     async function botTurn() {
-      busy = true; render(); const my = ++token; const r = await botMove(chess.fen(), co.bot); if (my !== token || over) return;
-      busy = false; if (!r || chess.turn() === mine) return render();
-      let m; try { m = chess.move(r); } catch { m = chess.move(chess.moves({ verbose: true })[0]); }
-      brilliantCheck(ui.board, (() => { const c = new Chess(chess.fen()); c.undo(); return c.fen(); })(), m, opp); last = m; moveSound(m.san); render(); if (chess.isGameOver()) return finish(); if (m.captured && PV[m.captured] >= 3 && Math.random() < .5) say(`I took your ${PZN[m.captured]} with ${m.san}.`); else if (/\+/.test(m.san)) say('Check! Watch your king.'); prep();
+      busy = true; render(); const my = ++token; let r = null; try { r = await botMove(chess.fen(), co.bot); } catch (e) { console.warn('coach move failed', e); } if (my !== token || over) return;
+      busy = false; if (!r && chess.turn() !== mine) { const lg = chess.moves({ verbose: true }); if (lg.length) r = lg[Math.floor(Math.random() * lg.length)]; } // never leave the coach "thinking" with no move
+      if (!r || chess.turn() === mine) return render();
+      const fenBefore = chess.fen(); let m; try { m = chess.move(r); } catch { m = chess.move(chess.moves({ verbose: true })[0]); }
+      last = m; render(); brilliantCheck(ui.board, fenBefore, m, opp); moveSound(m.san); if (chess.isGameOver()) return finish(); if (m.captured && PV[m.captured] >= 3 && Math.random() < .5) say(`I took your ${PZN[m.captured]} with ${m.san}.`); else if (/\+/.test(m.san)) say('Check! Watch your king.'); prep();
     }
     function finish() {
       over = true; busy = false; snd.end(); render();
