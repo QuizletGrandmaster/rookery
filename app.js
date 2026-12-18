@@ -395,6 +395,7 @@ function ic(n) { const t = document.createElement('template'); t.innerHTML = `<s
 const PAGES = [
   { g: 'Play', r: 'play', c: '#43a047', t: 'Play online', d: 'Find an opponent or accept a challenge', i: 'play', kw: 'lobby multiplayer pair seek' },
   { g: 'Play', r: 'computer', c: '#5c6bc0', t: 'Play computer', d: 'Practice against the engine', i: 'cpu', kw: 'bot engine ai stockfish' },
+  { g: 'Play', r: 'local', c: '#ef6c00', t: 'Two players', d: 'Pass and play on one screen — no account needed', i: 'user', kw: 'local pass and play same screen friend over the board 2 player' },
   { g: 'Play', r: 'fish', c: '#1baca6', t: 'Brilliantfish', d: 'Its record and brilliant moves', i: 'fish', kw: 'bot profile wins losses brilliant sacrifice' },
   { g: 'Play', r: 'leaderboard', c: '#ffb300', t: 'Leaderboard', d: 'The top-rated players in every game mode', i: 'trophy', kw: 'ranking top elo rating players global best' },
   { g: 'Play', r: 'watch', c: '#e53935', t: 'Watch live', d: 'Spectate games in progress', i: 'eye', kw: 'spectate tv' },
@@ -428,7 +429,7 @@ function go(p = 'play', arg, fromHash) {
   const pg = PAGES.find(x => x.r === p);
   $('#ptitle').textContent = p === 'game' ? 'Game' : pg ? pg.t : 'Rookery'; $('#psub').textContent = p === 'game' ? (G && G.role ? `${tcName(G.time, G.inc)} · ${G.rated ? 'Rated' : 'Casual'}` : 'Spectating') : pg ? pg.d : '';
   view.replaceChildren(); $('#modal').hidden = true;
-  ({ play: vHome, game: vGame, computer: vComputer, analysis: vAnalysis, openings: vOpenings, opcoach: vOpCoach, puzzles: vPuzzles, coaches: vCoaches, watch: vWatch, fish: vFish, leaderboard: vLeaderboard, boards: () => vThemes('boards'), pieces: () => vThemes('pieces'), colors: () => vThemes('colors'), options: () => vThemes('options'), profile: vUser, history: vHistory }[p] || vHome)(arg);
+  ({ play: vHome, game: vGame, computer: vComputer, analysis: vAnalysis, openings: vOpenings, opcoach: vOpCoach, puzzles: vPuzzles, coaches: vCoaches, watch: vWatch, fish: vFish, local: vLocal, leaderboard: vLeaderboard, boards: () => vThemes('boards'), pieces: () => vThemes('pieces'), colors: () => vThemes('colors'), options: () => vThemes('options'), profile: vUser, history: vHistory }[p] || vHome)(arg);
   if (AD_PAGES.includes(p)) addAd();
   window.scrollTo(0, 0);
 }
@@ -791,6 +792,42 @@ function vHistory() {
       h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { onclick: () => { if (!arm) { arm = true; draw(); return; } arm = false; BE.deleteGames(list.map(g => g.id)); ME.hist = ME.hist.filter(g => !list.includes(g)); saveMe(); draw(); } }, arm ? `Click again to delete ${list.length}` : (HF.v === 'all' ? 'Clear all games' : 'Clear these games')), ...(isCloud ? [h('button', { onclick: () => showBackup('Export games', 'A JSON copy of your profile and the latest games loaded from your account.') }, 'Export'), h('span', { class: 'dim small' }, 'Saved to your account — available on every device.')] : [h('button', { onclick: () => showBackup('Export backup', 'Save this as a .json file to keep a backup or move to another device.') }, 'Backup'), h('button', { onclick: restoreDialog }, 'Restore'), h('span', { class: 'dim small' }, `Demo mode: saved in this browser only (up to ${HCAP.toLocaleString()} games).`)]))));
   }
   draw();
+}
+
+/* ============ TWO PLAYERS ON ONE SCREEN ============ */
+function vLocal() {
+  const ui = gameUI({ orientation: 'w', clocks: false }); ui.setBars('w'); ui.navEl && 0; const setOp = opLine(ui);
+  let chess = new Chess(), fens = [chess.fen()], ply = null, last = [null], autoFlip = false, seenN = 0, startFen = null, over = false;
+  const L = () => chess.history().length, live = () => ply === null;
+  const set = (p) => { p = Math.max(0, Math.min(L(), p)); ply = p === L() ? null : p; render(); };
+  navButtons(ui, () => ({ ply: ply === null ? L() : ply, len: L() }), set);
+  ui.bars.w.nm.textContent = 'White'; ui.bars.b.nm.textContent = 'Black'; ui.bars.w.rt.textContent = ''; ui.bars.b.rt.textContent = '';
+  ui.board.o.legal = (sq) => live() && !chess.isGameOver() ? legalFrom(chess.fen())(sq) : [];
+  ui.board.o.canMove = (sq) => { if (!live() || chess.isGameOver()) return false; const p = ui.board.pieces.get(sq); return p && p.key[0] === chess.turn(); };
+  ui.board.o.onMove = (from, to, promo) => {
+    const fenB = chess.fen(), mover = chess.turn(); let mv; try { mv = chess.move({ from, to, promotion: promo || 'q' }); } catch { return render(); }
+    fens.push(chess.fen()); last.push(mv); moveSound(mv.san); brilliantCheck(ui.board, fenB, mv, mover);
+    if (autoFlip && !chess.isGameOver()) { ui.board.setOrientation(chess.turn()); ui.setBars(chess.turn()); }
+    if (chess.isGameOver()) snd.end(); render();
+  };
+  const load = (fen) => { try { const c = new Chess(fen.trim()); chess = c; startFen = c.fen() === new Chess().fen() ? null : c.fen(); fens = [c.fen()]; last = [null]; ply = null; seenN = 0; ui.board.setOrientation(c.turn()); ui.setBars(c.turn()); render(); return true; } catch { return false; } };
+  function render() {
+    const hist = chess.history({ verbose: true }), p = ply === null ? hist.length : ply;
+    ui.board.setFen(fens[p]); ui.board.setLast(last[p]); ui.board.setCheck(p === hist.length && chess.inCheck() ? kingSq(fens[p], chess.turn()) : null); ui.board.setArrows([]);
+    setCaps(ui, fens[p]); drawMoves(ui, hist.map(m => m.san), p, set); setOp(hist.slice(0, p).map(m => m.san));
+    ui.status.className = 'status' + (chess.isGameOver() ? ' over' : '');
+    ui.status.textContent = chess.isCheckmate() ? `Checkmate — ${chess.turn() === 'w' ? 'Black' : 'White'} wins 🎉` : chess.isDraw() ? 'Draw (' + (chess.isStalemate() ? 'stalemate' : chess.isThreefoldRepetition() ? 'repetition' : chess.isInsufficientMaterial() ? 'insufficient material' : '50-move rule') + ')' : `${chess.turn() === 'w' ? 'White' : 'Black'} to move${chess.inCheck() ? ' — check!' : ''}`;
+    ui.ctrl.replaceChildren(
+      h('button', { disabled: !L(), onclick: () => { chess.undo(); fens.pop(); last.pop(); ply = null; if (autoFlip) { ui.board.setOrientation(chess.turn()); ui.setBars(chess.turn()); } render(); } }, 'Undo'),
+      h('button', { onclick: () => { ui.board.flip(); ui.setBars(ui.board.o.orientation); render(); } }, 'Flip'),
+      h('button', { class: autoFlip ? 'primary' : '', title: 'Turn the board to face whoever is to move', onclick: () => { autoFlip = !autoFlip; if (autoFlip) { ui.board.setOrientation(chess.turn()); ui.setBars(chess.turn()); } render(); } }, autoFlip ? 'Auto-flip: on' : 'Auto-flip: off'),
+      h('button', { onclick: () => { const ta = h('input', { placeholder: 'Paste a FEN to set up a position…', style: 'width:100%' }), err = h('div', { class: 'small', style: 'color:var(--red);margin-top:6px' }); modal(h('div', {}, h('h2', {}, 'Set up a position'), h('p', { class: 'dim small' }, 'Handy for testing a sacrifice: paste a FEN, then play the move for either side.'), ta, err, h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => { if (load(ta.value)) $('#modal').hidden = true; else err.textContent = 'That is not a valid FEN.'; } }, 'Load')))); } }, 'Set up'),
+      h('button', { onclick: () => showText('PGN', chess.pgn()) }, 'PGN'),
+      h('button', { class: chess.isGameOver() ? 'primary' : '', disabled: L() < 2 || !!startFen, title: startFen ? 'Review needs a game from the starting position' : '', onclick: () => { wantReview = true; go('analysis', chess.pgn()); } }, 'Game review'),
+      h('button', { onclick: () => { if (!L() || confirm('Start a new game?')) { chess = new Chess(); fens = [chess.fen()]; last = [null]; ply = null; startFen = null; ui.board.setOrientation('w'); ui.setBars('w'); render(); } } }, 'New game'));
+  }
+  ui.extra.append(h('div', { class: 'card', style: 'margin-top:12px' }, h('b', {}, 'Two players, one screen'), h('p', { class: 'dim small', style: 'margin:6px 0 0' }, 'Take turns on the same board. Brilliant moves are detected for both sides — after a sacrifice the engine checks it for about a second, then the animation plays.')));
+  render();
 }
 
 /* ============ BRILLIANTFISH PROFILE (built from your saved games against it) ============ */
