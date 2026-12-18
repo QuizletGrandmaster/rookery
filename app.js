@@ -1050,6 +1050,51 @@ function offered(fen, mv) {
 function isSacrifice(fen, mv) {
   return 'nbrq'.includes(mv.piece) && !mv.promotion && offered(fen, mv) >= 2;
 }
+
+/* ---- chess.com-style classification: the Expected Points model ----
+   Expected points = chance of scoring for the player (1 = certain win, 0 = certain loss), from the engine evaluation and the player's rating.
+   A move is graded by how many expected points it loses against the engine's best move:
+   Best 0 · Excellent ≤0.02 · Good ≤0.05 · Inaccuracy ≤0.10 · Mistake ≤0.20 · Blunder >0.20 (the limits chess.com publishes).
+   Brilliant = a good piece sacrifice: best or nearly best, you are not worse afterwards, and you were not already completely winning without it.
+   Newer players get more generous limits, as chess.com describes. Rating dependence of the curve itself is an approximation (chess.com does not publish it). */
+const myRating = () => Math.max(...Object.values(ME.ratings || { x: 800 }));
+const epK = (r) => 0.0025 + 0.0012 * Math.max(0, Math.min(1, (r - 600) / 1800));
+const gen = (r) => Math.max(0, Math.min(1, ((r || 1200) - 600) / 1500)); // 0 = beginner (generous) .. 1 = strong (strict)
+function epLine(l, col, r) { const w = l.mate != null ? (l.mate > 0 ? 1 : 0) : 1 / (1 + Math.exp(-epK(r) * (l.cp || 0))); return col === 'w' ? w : 1 - w; }
+function epOfEv(e, col, r) { const l = e.lines && e.lines[0]; if (!l) { const w = (e.wp ?? 50) / 100; return col === 'w' ? w : 1 - w; } return epLine(l, col, r); }
+const matNet = (fen, col) => matDiff(fen, col);
+function judgeBrilliant(fenB, mv, evB, evA, col, r) {
+  try {
+    if (!mv || !'nbrq'.includes(mv.piece) || mv.promotion) return false;
+    const before = epOfEv(evB, col, r), after = epOfEv(evA, col, r), g = gen(r), uci = mv.from + mv.to + (mv.promotion || '');
+    if (before - after > 0.02) return false;                           // best or nearly best
+    if (after < 0.40 + 0.10 * g) return false;                         // not in a bad position afterwards
+    const win = 0.95 - 0.05 * g, alt = (evB.lines || []).filter(l => l.move !== uci)[0];
+    if (before >= win && (!alt || epLine(alt, col, r) >= win)) return false; // already completely winning even without the sacrifice
+    if (alt && epLine(alt, col, r) >= win) return false;
+    if (!isSacrifice(fenB, mv)) return false;                          // the piece can be taken and the material is not won back
+    const line = evA.lines && evA.lines[0], sg = col === 'w' ? 1 : -1;
+    if (line && line.mate != null && line.mate * sg > 0) return true;  // the sacrifice leads to a forced mate
+    const c = new Chess(fenB), base = matNet(fenB, col); c.move(mv.san);
+    for (const u of ((line && line.pv) || []).slice(0, 8)) { try { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; } }
+    return matNet(c.fen(), col) - base <= -2;                          // and the engine's own line still has the material given up
+  } catch { return false; }
+}
+function classify(fenB, mv, evB, evA, col, r, prevLoss) {
+  const before = epOfEv(evB, col, r), after = epOfEv(evA, col, r), loss = Math.max(0, before - after), g = gen(r);
+  const uci = mv.from + mv.to + (mv.promotion || ''), best = !!(evB.lines && evB.lines[0] && evB.lines[0].move === uci), mate = /#/.test(mv.san);
+  const alt = (evB.lines || []).filter(l => l.move !== uci)[0], gap = best && alt ? before - epLine(alt, col, r) : 0;
+  let t = mate || best || loss < 0.005 ? 'best' : loss <= 0.02 ? 'excellent' : loss <= 0.05 ? 'good' : loss <= 0.10 ? 'inaccuracy' : loss <= 0.20 ? 'mistake' : 'blunder';
+  if ((t === 'best' || t === 'excellent') && !mate && gap >= 0.12 + 0.08 * g && before >= 0.12 && before < 0.95 && after >= 0.25) t = 'great'; // the only good move
+  if ((t === 'best' || t === 'excellent' || t === 'great') && judgeBrilliant(fenB, mv, evB, evA, col, r)) t = 'brilliant';
+  if ((t === 'mistake' || t === 'blunder') && prevLoss >= 0.10 && before >= 0.65 && after < 0.70) t = 'miss';
+  return { t, loss, before, after, gap };
+}
+const ratingsFor = (sans) => { // the players' ratings for this game, when we know them (saved game or bot name), else null
+  const key = sans.join(' '), g = (ME.hist || []).find(x => x.sans && x.sans.join(' ') === key); if (!g) return { w: null, b: null };
+  const num = (nm) => { const m = String(nm || '').match(/(\d{3,4})\)?\s*$/); return m ? +m[1] : null; };
+  const mine = mySide(g), my = myRating(), o = { w: num(g.w), b: num(g.b) }; o[mine] = o[mine] || my; return o;
+};
 const evCache = new Map();
 async function evalMulti(fen, ms) { if (evCache.has(fen)) return evCache.get(fen); const r = await evalMulti0(fen, ms); evCache.set(fen, r); if (evCache.size > 600) evCache.delete(evCache.keys().next().value); return r; }
 async function evalMulti0(fen, ms) { // -> {lines:[{wp,move,cp,mate}] (white perspective), txt}
@@ -1101,8 +1146,7 @@ function brilliantCheck(board, fenBefore, mv, col) { // evaluates only candidate
     try {
       const after = new Chess(fenBefore); after.move(mv.san); const me = (w) => col === 'w' ? w : 100 - w;
       const eb = await evalMulti(fenBefore, 260), ea = await evalMulti(after.fen(), 260);
-      const before = me(eb.wp), aft = me(ea.wp), loss = Math.max(0, before - aft);
-      if (loss <= 2 && before < 88 && aft >= 45) celebrateBrilliant(board, mv.to, mv.san);
+      if (judgeBrilliant(fenBefore, mv, eb, ea, col, myRating())) celebrateBrilliant(board, mv.to, mv.san);
     } catch {}
   })();
 }
@@ -1110,26 +1154,23 @@ async function reviewGame(sans, onProg, cancelled) {
   await loadBook().catch(() => {}); const bk = bookReady() ? lookupOpening(sans) : { opening: null, bookPlies: 0 };
   const rp = replay(sans), n = sans.length, ev = [];
   for (let i = 0; i <= n; i++) { if (cancelled()) return null; ev[i] = await evalMulti(rp.fens[i], 260); onProg(i, n); }
-  const cls = [];
+  const cls = [], RT = ratingsFor(sans), rOf = (c) => RT[c] || RT[c === 'w' ? 'b' : 'w'] || 1200;
   for (let i = 0; i < n; i++) {
-    const mv = rp.verbose[i], col = i % 2 === 0 ? 'w' : 'b', me = (w) => col === 'w' ? w : 100 - w;
-    const before = me(ev[i].wp), after = me(ev[i + 1].wp), loss = Math.max(0, before - after);
-    const uciMv = mv.from + mv.to + (mv.promotion || ''), best = ev[i].lines[0] && ev[i].lines[0].move === uciMv;
-    const second = ev[i].lines[1], gap = second ? before - me(second.wp) : 0, mate = /#/.test(mv.san);
-    let t;
-    if (mate || (best && loss < 0.5)) t = 'best'; else if (loss <= 2) t = 'excellent'; else if (loss <= 5) t = 'good'; else if (loss <= 10) t = 'inaccuracy'; else if (loss <= 20) t = 'mistake'; else t = 'blunder';
-    if (t === 'best' && gap >= 15 && before < 92 && after >= 30 && !mate) t = 'great';
-    if ((t === 'best' || t === 'excellent' || t === 'great') && loss <= 2 && before < 88 && after >= 45 && isSacrifice(rp.fens[i], mv)) t = 'brilliant';
+    const mv = rp.verbose[i], col = i % 2 === 0 ? 'w' : 'b', r = rOf(col);
+    const k = classify(rp.fens[i], mv, ev[i], ev[i + 1], col, r, i > 0 ? cls[i - 1].loss / 100 : 0);
+    let t = k.t; const before = k.before * 100, after = k.after * 100, loss = k.loss * 100;
     if (i < bk.bookPlies) t = 'book';
-    if ((t === 'mistake' || t === 'blunder') && i > 0 && cls[i - 1].loss >= 10 && before >= 65) t = 'miss';
-    cls.push({ why: t === 'brilliant' ? explainBrilliant(rp.fens[i], mv.san, ev[i + 1], col) : t === 'great' && second ? `The only move that keeps the advantage — the next best option (${(() => { try { return new Chess(rp.fens[i]).move({ from: second.move.slice(0, 2), to: second.move.slice(2, 4), promotion: second.move[4] }).san; } catch { return second.move; } })()}) would cut your winning chances by about ${Math.round(gap)}%.` : '', t, loss, before, acc: Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669)), bestMove: ev[i].lines[0] && ev[i].lines[0].move, col });
+    const second = ev[i].lines[1], me = (w) => col === 'w' ? w : 100 - w;
+    cls.push({ why: t === 'brilliant' ? explainBrilliant(rp.fens[i], mv.san, ev[i + 1], col) : t === 'great' && second ? `The only good move here — the next best option (${(() => { const o = (ev[i].lines || []).filter(l => l.move !== mv.from + mv.to + (mv.promotion || ''))[0] || second; try { return new Chess(rp.fens[i]).move({ from: o.move.slice(0, 2), to: o.move.slice(2, 4), promotion: o.move[4] }).san; } catch { return o.move; } })()}) would cost about ${Math.round(k.gap * 100)}% of your winning chances.` : '', t, loss, before, acc: Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669)), bestMove: ev[i].lines[0] && ev[i].lines[0].move, col });
   }
   const acc = {}, counts = { w: {}, b: {} };
   for (const c of ['w', 'b']) { const m = cls.filter(x => x.col === c); acc[c] = m.length ? m.reduce((a, x) => a + x.acc, 0) / m.length : 100; for (const k of CLS) counts[c][k[0]] = m.filter(x => x.t === k[0]).length; }
   // centipawn loss, game phases and an estimated Elo
   const cpOf = (e) => { const l = e.lines && e.lines[0]; if (!l) return e.wp >= 99 ? 1000 : e.wp <= 1 ? -1000 : 0; return l.mate != null ? (l.mate > 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, l.cp || 0)); };
   cls.forEach((c, i) => { const sg = c.col === 'w' ? 1 : -1; c.cpl = Math.min(500, Math.max(0, sg * (cpOf(ev[i]) - cpOf(ev[i + 1])))); });
-  const ACC_ELO = [[30, 200], [45, 350], [55, 500], [62, 650], [68, 800], [73, 1000], [78, 1250], [83, 1550], [88, 1900], [92, 2250], [95, 2600], [98, 3000], [100, 3000]]; // weighted accuracy % -> Elo (conservative)
+  // Average accuracy -> rating. Anchors are chess.com's own published relationship between average accuracy and player rating
+  // (a Chess.com blog study of tens of thousands of games: ~69 at 400, ~76 at 1000, ~80 at 1600, ~84 at 2000, ~88 at 2400, ~92.6 for 2880). Roughly 100 rating points per accuracy point.
+  const ACC_ELO = [[50, 100], [62, 250], [69, 400], [73, 800], [76, 1000], [80, 1600], [84, 2000], [88, 2400], [92.6, 2880], [97, 3200], [100, 3300]];
   const lerp = (tb, x) => { if (x <= tb[0][0]) return tb[0][1]; for (let k = 1; k < tb.length; k++) if (x <= tb[k][0]) { const [x0, y0] = tb[k - 1], [x1, y1] = tb[k]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return tb[tb.length - 1][1]; };
   const npm = (fen) => { let t = 0; for (const ch of fen.split(' ')[0]) { const v = { n: 3, b: 3, r: 5, q: 9 }[ch.toLowerCase()]; if (v) t += v; } return t; };
   let endAt = n; for (let i = 20; i < n; i++) if (npm(rp.fens[i]) <= 26) { endAt = i; break; }
@@ -1138,10 +1179,12 @@ async function reviewGame(sans, onProg, cancelled) {
   for (const c of ['w', 'b']) {
     for (let k = 0; k < 3; k++) { const m = cls.filter((x, i) => x.col === c && phase(i) === k); if (m.length) ph[c][k] = +(m.reduce((a, x) => a + x.acc, 0) / m.length).toFixed(1); }
     const all = cls.filter(x => x.col === c), nb = all.filter(x => x.t !== 'book'), use = nb.length >= 4 ? nb : all;
-    if (use.length >= 4) { // accuracy -> Elo. Moves made in already-decided positions say little about skill, so they count for less
-      const wts = use.map(x => Math.max(0.15, Math.min(1, 1.1 - Math.abs(x.before - 50) / 45))), sw = wts.reduce((a, b) => a + b, 0);
-      const a = use.reduce((t, x, k) => t + x.acc * wts[k], 0) / sw, wt = Math.min(1, use.length / 30);
-      const raw = lerp(ACC_ELO, a); elo[c] = Math.max(100, Math.min(3000, Math.round((wt * raw + (1 - wt) * 900) / 10) * 10)); } // short games are pulled toward 900
+    if (all.length >= 4) { // plain average of every move's accuracy, like chess.com's accuracy; short games lean on the player's known rating
+      const a0 = all.reduce((t, x) => t + x.acc, 0) / all.length, wt = Math.min(1, all.length / 30), prior = RT[c] || 1000;
+      const a = a0 - 0.22 * Math.max(0, a0 - 70); // a quick 0.26 s look misses errors a deeper engine sees, so high accuracies read about 4–6 points above chess.com's
+      const raw = lerp(ACC_ELO, a); let est = wt * raw + (1 - wt) * prior;
+      if (RT[c]) est = 0.8 * est + 0.2 * RT[c]; // chess.com's Game Rating also leans on the player's rating
+      elo[c] = Math.max(100, Math.min(3000, Math.round(est / 10) * 10)); }
   }
   return { ev, cls, acc, counts, ph, elo, opening: bk.opening, bookPlies: bk.bookPlies };
 }
@@ -1207,7 +1250,7 @@ function vAnalysis(pgn) {
       h('div', { class: 'cls', style: 'margin-bottom:12px' }, h('span', { class: 'h', style: 'text-align:left' }, 'Accuracy by phase'), h('span', { class: 'h' }, 'W'), h('span', { class: 'h' }, 'B'), ...['Opening', 'Middlegame', 'Endgame'].flatMap((nm, k) => [h('div', {}, nm), h('div', { class: 'n' + (review.ph.w[k] == null ? ' z' : '') }, review.ph.w[k] == null ? '—' : review.ph.w[k].toFixed(0)), h('div', { class: 'n' + (review.ph.b[k] == null ? ' z' : '') }, review.ph.b[k] == null ? '—' : review.ph.b[k].toFixed(0))])),
       graph(), h('div', { class: 'cls', style: 'margin-top:12px' }, h('span'), h('span', { class: 'h' }, 'W'), h('span', { class: 'h' }, 'B'), ...CLS.flatMap(c => row(c[0]))),
       review.opening ? h('div', { class: 'small', style: 'margin-top:10px' }, h('b', {}, review.opening.eco), ' ' + review.opening.name, h('span', { class: 'dim' }, ` · book through move ${Math.ceil(review.bookPlies / 2)}`)) : '',
-      h('div', { class: 'small dim', style: 'margin-top:6px' }, 'Book moves come from the lichess ECO opening database; other grades use win-probability swings from Stockfish 19 at a quick depth. Estimated Elo comes from your accuracy (book moves excluded, and moves in already-decided positions count for less). It is a rough guide, not a rating: it needs at least 4 moves, and short games are pulled toward 900 because there is little evidence. Opening = first 10 moves, endgame starts once most pieces are traded.'),
+      h('div', { class: 'small dim', style: 'margin-top:6px' }, 'Graded like Chess.com’s Game Review: each move is compared with Stockfish 19’s best by the expected points it loses (Excellent ≤ 0.02, Good ≤ 0.05, Inaccuracy ≤ 0.10, Mistake ≤ 0.20, Blunder above that). Brilliant needs a real piece sacrifice that is best or nearly best, leaves you no worse, and was not needed to be winning. Book moves come from the lichess ECO database. Estimated Elo maps your average accuracy to the rating that typically plays at that accuracy on Chess.com, and leans on your known rating. Chess.com’s own formula is not published, so treat it as a guide: it needs 4+ moves and short games count for less. Opening = first 10 moves; the endgame starts once most pieces are traded.'),
       h('div', { class: 'row' }, h('button', { onclick: runReview }, 'Re-run')));
   }
   function showReview() {
@@ -1454,11 +1497,8 @@ function vCoaches() {
     async function critique(mv, fenB) {
       busy = true; const my = ++token; const col = mine, me = (w) => col === 'w' ? w : 100 - w;
       let eb = evB; if (!eb) eb = await evalMulti(fenB, 350); const ea = await evalMulti(chess.fen(), 350); if (my !== token || over) return;
-      const before = me(eb.wp), after = me(ea.wp), loss = Math.max(0, before - after), u = mv.from + mv.to + (mv.promotion || ''); const bestU = eb.lines[0] && eb.lines[0].move;
-      const second = eb.lines[1], gap = second ? before - me(second.wp) : 0, mate = /#/.test(mv.san);
-      let t = mate || (bestU === u && loss < .5) ? 'best' : loss <= 2 ? 'excellent' : loss <= 5 ? 'good' : loss <= 10 ? 'inaccuracy' : loss <= 20 ? 'mistake' : 'blunder';
-      if (t === 'best' && gap >= 15 && before < 92 && after >= 30 && !mate) t = 'great';
-      if (['best', 'excellent', 'great'].includes(t) && loss <= 2 && before < 88 && after >= 45 && (() => { try { return isSacrifice(fenB, mv); } catch { return false; } })()) t = 'brilliant';
+      const rr = myRating(), k = classify(fenB, mv, eb, ea, col, rr, 0), before = k.before * 100, after = k.after * 100, loss = k.loss * 100, u = mv.from + mv.to + (mv.promotion || ''); const bestU = eb.lines[0] && eb.lines[0].move;
+      let t = k.t;
       const hist = chess.history(); let opening = null;
       if (bookReady()) { const r = lookupOpening(hist); if (r.bookPlies === hist.length) { t = 'book'; opening = r.opening; } }
       if (t === 'mistake' && loss >= 10 && before >= 70 && !(bestU === u)) { /* keep */ }
