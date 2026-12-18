@@ -401,6 +401,7 @@ const PAGES = [
   { g: 'Learn', r: 'puzzles', c: '#f59e0b', t: 'Puzzles', d: 'Solve tactics, climb the puzzle rating, race in Rush', i: 'puzzle', kw: 'tactics training rush rated theme mate fork pin' },
   { g: 'Learn', r: 'coaches', c: '#8e24aa', t: 'Coaches', d: 'Play a game with a coach who explains your moves', i: 'coach', kw: 'lesson teacher hints take back feedback explain learn' },
   { g: 'Learn', r: 'openings', c: '#0e8fb0', t: 'Opening trainer', d: 'Study and drill 3,800+ named openings from the ECO database', i: 'book', kw: 'opening eco practice repertoire theory book drill learn' },
+  { g: 'Learn', r: 'opcoach', c: '#00acc1', t: 'Opening coach', d: 'Stay in theory — 3 tries per move before the coach shows it', i: 'book', kw: 'opening coach theory book category practice learn tries' },
   { g: 'Analyze', r: 'analysis', c: '#00a37a', t: 'Analysis board', d: 'Explore positions with engine evaluation', i: 'activity', kw: 'eval pgn import review' },
   { g: 'Customize', r: 'boards', c: '#8d6e63', t: 'Boards', d: 'Choose a board style', i: 'grid', kw: 'theme color texture wood marble' },
   { g: 'Customize', r: 'pieces', c: '#d4a000', t: 'Pieces', d: 'Choose a piece set', i: 'crown', kw: 'theme set style' },
@@ -427,7 +428,7 @@ function go(p = 'play', arg, fromHash) {
   const pg = PAGES.find(x => x.r === p);
   $('#ptitle').textContent = p === 'game' ? 'Game' : pg ? pg.t : 'Rookery'; $('#psub').textContent = p === 'game' ? (G && G.role ? `${tcName(G.time, G.inc)} · ${G.rated ? 'Rated' : 'Casual'}` : 'Spectating') : pg ? pg.d : '';
   view.replaceChildren(); $('#modal').hidden = true;
-  ({ play: vHome, game: vGame, computer: vComputer, analysis: vAnalysis, openings: vOpenings, puzzles: vPuzzles, coaches: vCoaches, watch: vWatch, fish: vFish, leaderboard: vLeaderboard, boards: () => vThemes('boards'), pieces: () => vThemes('pieces'), colors: () => vThemes('colors'), options: () => vThemes('options'), profile: vUser, history: vHistory }[p] || vHome)(arg);
+  ({ play: vHome, game: vGame, computer: vComputer, analysis: vAnalysis, openings: vOpenings, opcoach: vOpCoach, puzzles: vPuzzles, coaches: vCoaches, watch: vWatch, fish: vFish, leaderboard: vLeaderboard, boards: () => vThemes('boards'), pieces: () => vThemes('pieces'), colors: () => vThemes('colors'), options: () => vThemes('options'), profile: vUser, history: vHistory }[p] || vHome)(arg);
   if (AD_PAGES.includes(p)) addAd();
   window.scrollTo(0, 0);
 }
@@ -1610,6 +1611,99 @@ function vOpenings() {
         h('button', { onclick: () => { T.forEach(clearTimeout); done = true; (o ? () => { const f = filtered().filter(x => x[2].split(' ').length >= 4); const pool = f.length ? f : B.list; train(pool[Math.floor(Math.random() * pool.length)]); } : () => train(null))(); } }, o ? 'Next random' : 'New branch'),
         h('button', { onclick: () => { wantReview = true; go('analysis', chess.pgn()); }, disabled: hist.length < 2 }, 'Analyse'),
         h('button', { class: 'primary', onclick: () => go('openings') }, 'All openings'));
+    }
+    render(); after();
+  }
+}
+
+/* ============ OPENING COACH ============ */
+// The coach plays one side of a hidden opening. You play the other and may choose any move that is still in theory
+// (any line of the chosen ECO category). A move that is not in theory is taken back; after 3 failed tries the coach shows where to go.
+const OC = { cat: 'any', side: 'random' };
+const ocStat = () => { try { return JSON.parse(ls('ocStat') || '{}'); } catch { return {}; } };
+const OC_CACHE = {}, epd4 = (f) => f.split(' ').slice(0, 4).join(' ');
+function ocBook(B, cat) { // position -> Map(move -> number of lines through it), for the lines of one ECO letter
+  if (OC_CACHE[cat]) return OC_CACHE[cat];
+  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', next = new Map(), lines = B.list.filter(o => o[0][0] === cat), ch = new Chess();
+  for (const o of lines) {
+    ch.load(START);
+    for (const san of o[2].split(' ')) { const k = epd4(ch.fen()); try { ch.move(san); } catch { break; } let m = next.get(k); if (!m) next.set(k, m = new Map()); m.set(san, (m.get(san) || 0) + 1); }
+  }
+  return OC_CACHE[cat] = { next, lines };
+}
+function vOpCoach() {
+  const box = h('div'); view.append(box); let alive = true; const T = [];
+  cleanups.push(() => { alive = false; T.forEach(clearTimeout); });
+  box.append(h('div', { class: 'card' }, h('div', { class: 'spin' }), ' Loading the opening database…'));
+  loadBook().then((B) => { if (alive) setup(B); }).catch(() => { if (alive) box.replaceChildren(h('div', { class: 'card' }, 'Could not load the opening database.')); });
+  function setup(B) {
+    const st = ocStat(), seg = (key, opts) => h('div', { class: 'seg' }, ...opts.map(([v, l]) => h('button', { class: OC[key] === v ? 'on' : '', onclick: () => { OC[key] = v; setup(B); } }, l)));
+    box.replaceChildren(h('div', { class: 'stack', style: 'max-width:760px' },
+      h('div', { class: 'card' }, h('h2', {}, 'Opening coach'),
+        h('p', { class: 'dim', style: 'margin-top:6px' }, 'The coach plays a hidden opening from a category you pick. You answer with any move that is still in theory. A move that isn’t is taken back — you get 3 tries on each move before the coach tells you where to go.'),
+        h('h3', { style: 'margin-top:16px' }, 'Category'),
+        h('div', { class: 'chips' }, ...[['any', '🎲 Random category']].concat(Object.keys(ECOG).map(k => [k, k + ' · ' + ECOG[k]])).map(([v, l]) => h('button', { class: 'chip' + (OC.cat === v ? ' on' : ''), onclick: () => { OC.cat = v; setup(B); } }, l))),
+        h('h3', { style: 'margin-top:16px' }, 'You play'), seg('side', [['white', 'White'], ['random', 'Random'], ['black', 'Black']]),
+        h('div', { class: 'row', style: 'margin-top:20px' }, h('button', { class: 'primary', style: 'flex:1;padding:12px', onclick: () => start(B) }, 'Start')),
+        st.moves ? h('p', { class: 'dim small', style: 'margin:14px 0 0' }, `Your record: ${st.sessions || 0} opening${st.sessions === 1 ? '' : 's'} played · ${Math.round(100 * (st.right || 0) / st.moves)}% of book moves found on the first try (${st.moves} moves).`) : '')));
+  }
+  function start(B) {
+    T.forEach(clearTimeout); T.length = 0;
+    const cat = OC.cat === 'any' ? 'ABCDE'[Math.floor(Math.random() * 5)] : OC.cat;
+    const { next, lines } = ocBook(B, cat); const pool = lines.filter(o => o[2].split(' ').length >= 6), o = pool[Math.floor(Math.random() * pool.length)];
+    const sansLine = o[2].split(' '); const col = OC.side === 'random' ? (Math.random() < .5 ? 'w' : 'b') : OC.side[0];
+    const ui = gameUI({ orientation: col, clocks: false }); ui.setBars(col); ui.navEl.hidden = true;
+    const chess = new Chess(); let tries = 0, done = false, busy = false, msg = '', arrows = [], last = null, right = 0, moves = 0, shown = 0;
+    const info = h('div', { class: 'card', style: 'margin-top:12px' }); ui.extra.append(info);
+    ui.bars[col].nm.textContent = ME.name; ui.bars[col === 'w' ? 'b' : 'w'].nm.textContent = 'Opening coach'; ui.bars.w.rt.textContent = ''; ui.bars.b.rt.textContent = '';
+    const nextOf = () => next.get(epd4(chess.fen())) || new Map();
+    const lineMove = () => { const hs = chess.history(); return hs.length < sansLine.length && hs.every((m, i) => m === sansLine[i]) ? sansLine[hs.length] : null; };
+    const best = () => { const ms = nextOf(), lm = lineMove(); if (lm && ms.has(lm)) return lm; return [...ms].sort((a, b) => b[1] - a[1])[0]?.[0] || null; };
+    const toArrow = (san) => { const m = chess.moves({ verbose: true }).find(x => x.san === san); return m ? [m.from, m.to] : null; };
+    ui.board.o.legal = (sq) => done || busy || chess.turn() !== col ? [] : legalFrom(chess.fen())(sq);
+    ui.board.o.canMove = (sq) => { if (done || busy || chess.turn() !== col) return false; const p = ui.board.pieces.get(sq); return p && p.key[0] === col; };
+    const reveal = () => { const b = best(); if (!b) return; arrows = [toArrow(b)].filter(Boolean); tries = 3; msg = `Out of tries — play ${b}.`; };
+    ui.board.o.onMove = (from, to, promo) => {
+      const c = new Chess(chess.fen()); let mv; try { mv = c.move({ from, to, promotion: promo || 'q' }); } catch { return render(); }
+      if (nextOf().has(mv.san)) { chess.move(mv.san); last = mv; moves++; if (tries === 0) right++; tries = 0; msg = ''; arrows = []; moveSound(mv.san); render(); return after(); }
+      // not in theory: show the move, then take it back
+      const prev = last; chess.move(mv.san); last = mv; busy = true; moveSound(mv.san); snd.end && 0; arrows = [];
+      if (tries < 3) tries++;
+      msg = tries >= 3 ? `${mv.san} is out of book too.` : `${mv.san} isn’t a book move — taking it back (${3 - tries} ${3 - tries === 1 ? 'try' : 'tries'} left).`; render();
+      T.push(setTimeout(() => { if (done) return; chess.undo(); last = prev; busy = false; if (tries >= 3) reveal(); else msg = `Try another move — ${3 - tries} ${3 - tries === 1 ? 'try' : 'tries'} left.`; render(); }, 1100));
+    };
+    function after() {
+      if (done) return;
+      if (!nextOf().size) return finish();
+      if (chess.turn() !== col) { busy = true; T.push(setTimeout(opp, 650)); }
+    }
+    function opp() {
+      busy = false; if (done) return; const ms = nextOf(); if (!ms.size) return finish();
+      let san = lineMove(); if (!san || !ms.has(san)) { let r = Math.random() * [...ms.values()].reduce((a, n) => a + n, 0); for (const [m, n] of ms) { r -= n; if (r <= 0) { san = m; break; } } san = san || [...ms.keys()][0]; }
+      const mv = chess.move(san); last = mv; moveSound(mv.san); render(); after();
+    }
+    function finish() {
+      if (done) return; done = true; busy = false; snd.end();
+      const sv = ocStat(); sv.sessions = (sv.sessions || 0) + 1; sv.moves = (sv.moves || 0) + moves; sv.right = (sv.right || 0) + right; lsSet('ocStat', JSON.stringify(sv)); render();
+    }
+    function render() {
+      ui.board.setFen(chess.fen()); ui.board.setLast(last); ui.board.setCheck(chess.inCheck() ? kingSq(chess.fen(), chess.turn()) : null); ui.board.setArrows(arrows);
+      const hist = chess.history(), cur = lookupOpening(hist).opening, mine = chess.turn() === col && !done && !busy;
+      setCaps(ui, chess.fen()); drawMoves(ui, hist, hist.length, () => {});
+      ui.status.className = 'status' + (done ? ' over' : '');
+      ui.status.textContent = done ? 'End of theory — well played! 🎉' : msg || (mine ? (hist.length ? 'Your move — stay in theory' : 'You open — play a move from theory') : 'The coach is replying…');
+      info.replaceChildren(
+        h('div', { class: 'small dim', style: 'text-transform:uppercase;letter-spacing:.6px' }, 'Category'),
+        h('div', { style: 'font-size:18px;font-weight:700;font-family:var(--font-display);margin:2px 0' }, h('span', { class: 'eco' }, cat), ' ' + ECOG[cat]),
+        h('div', { class: 'small', style: 'margin-top:6px' }, cur ? h('span', {}, 'Position: ', h('b', {}, cur.eco), ' ' + cur.name) : h('span', { class: 'dim' }, 'Position: no named opening yet')),
+        !done ? h('div', { class: 'small', style: 'margin-top:8px' }, 'Tries on this move: ', ...[0, 1, 2].map(i => h('span', { style: `margin-right:4px;font-size:16px;color:${i < tries ? 'var(--red,#ca3431)' : 'var(--accent)'}` }, i < tries ? '✕' : '●'))) : '',
+        h('div', { class: 'small dim', style: 'margin-top:6px' }, `${moves} book move${moves === 1 ? '' : 's'} played · ${right} on the first try`),
+        done ? h('div', { style: 'margin-top:10px' }, h('div', {}, 'The coach was playing ', h('b', {}, `${o[0]} ${o[1]}`)), cur ? h('div', { class: 'small', style: 'margin-top:4px' }, 'You finished in ', h('b', {}, `${cur.eco} ${cur.name}`), '.') : '') : '');
+      ui.ctrl.replaceChildren(
+        h('button', { disabled: done || !mine || !nextOf().size, onclick: () => { shown++; reveal(); render(); } }, 'Show the move'),
+        h('button', { class: done ? 'primary' : '', onclick: () => { T.forEach(clearTimeout); done = true; start(B); } }, 'Next opening'),
+        h('button', { onclick: () => { wantReview = true; go('analysis', chess.pgn()); }, disabled: hist.length < 2 }, 'Analyse'),
+        h('button', { onclick: () => { T.forEach(clearTimeout); done = true; go('opcoach'); } }, 'Settings'));
     }
     render(); after();
   }
