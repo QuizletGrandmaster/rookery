@@ -158,12 +158,25 @@ function loadSfx() {
     for (const n of SFX) fetch(`sounds/${n}.m4a`).then(r => r.arrayBuffer()).then(b => actx.decodeAudioData(b)).then(b => { sfxBuf[n] = b; }).catch(() => {});
   } catch {}
 }
-addEventListener('pointerdown', loadSfx, { once: true }); addEventListener('keydown', loadSfx, { once: true });
+/* Browsers keep audio locked until a real tap or key press, and iOS can re-lock it (calls, app switching), so try on every one. */
+function unlockAudio() {
+  if (!S.sound) return;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {} // iOS: still audible with the silent switch on
+  loadSfx(); if (actx && actx.state !== 'running') actx.resume().catch(() => {});
+}
+for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, unlockAudio, true);
+function testSound() {
+  if (!S.sound) return toast('Turn on “Sounds” above first');
+  unlockAudio(); setTimeout(() => {
+    if (!actx || actx.state !== 'running') return toast('Your browser is blocking audio — tap again, or check the site’s sound permission');
+    sample('Victory', () => tone(660, .5, 'sine', .3)); toast('Playing a test sound. Silent? Check your device volume and that the browser tab isn’t muted.');
+  }, 250);
+}
 function sample(name, fallback) {
   if (!S.sound) return;
   loadSfx();
   if (!sfxBuf[name]) return fallback && fallback();
-  try { if (actx.state === 'suspended') actx.resume(); const src = actx.createBufferSource(); src.buffer = sfxBuf[name]; src.connect(actx.destination); src.start(); } catch {}
+  try { if (actx.state !== 'running') actx.resume(); const src = actx.createBufferSource(); src.buffer = sfxBuf[name]; src.connect(actx.destination); src.start(); } catch {}
 }
 const snd = {
   move: () => sample('Move', () => tone(220, .06, 'triangle', .25)), capture: () => sample('Capture', () => tone(140, .12, 'sawtooth', .18)),
@@ -1908,7 +1921,7 @@ function fontPicker() {
 }
 function optionsPanel() {
   const tg = (k, t, d) => h('label', { class: 'toggle' }, h('input', { type: 'checkbox', ...(S[k] ? { checked: true } : {}), onchange: (e) => { S[k] = e.target.checked; applyTheme(); } }), h('div', {}, h('b', {}, t), h('span', {}, d)));
-  return h('div', {}, fontPicker(), h('h3', { style: 'margin-top:18px' }, 'Display'), tg('coords', 'Board coordinates', 'Show file and rank letters on the board edge'), tg('hl', 'Move highlights', 'Highlight the last move and legal destination squares'), tg('fx', 'Brilliant-move effects', 'Play an animation and sound when a brilliant move is made — in every game, including online'), h('div', { class: 'row', style: 'margin:-2px 0 10px 54px' }, h('button', { onclick: () => { const bd = ACTIVE_BOARD && ACTIVE_BOARD.el.isConnected ? ACTIVE_BOARD : null; if (!bd) return toast('Open the Options page to preview'); const was = S.fx; S.fx = true; celebrateBrilliant(bd, 'e5', 'Nxe5!!'); S.fx = was; } }, '▶ Preview animation')), tg('evalbar', 'Evaluation bar in bot games', 'Show a live Stockfish evaluation bar next to the board when playing the computer'), tg('anim', 'Piece animation', 'Slide pieces smoothly when they move'), tg('sound', 'Sound effects', 'Play sounds for moves, captures, checks and low time'), isCloud ? accountPanel() : backupPanel());
+  return h('div', {}, fontPicker(), h('h3', { style: 'margin-top:18px' }, 'Display'), tg('coords', 'Board coordinates', 'Show file and rank letters on the board edge'), tg('hl', 'Move highlights', 'Highlight the last move and legal destination squares'), tg('fx', 'Brilliant-move effects', 'Play an animation and sound when a brilliant move is made — in every game, including online'), h('div', { class: 'row', style: 'margin:-2px 0 10px 54px' }, h('button', { onclick: () => { const bd = ACTIVE_BOARD && ACTIVE_BOARD.el.isConnected ? ACTIVE_BOARD : null; if (!bd) return toast('Open the Options page to preview'); const was = S.fx; S.fx = true; celebrateBrilliant(bd, 'e5', 'Nxe5!!'); S.fx = was; } }, '▶ Preview animation')), tg('evalbar', 'Evaluation bar in bot games', 'Show a live Stockfish evaluation bar next to the board when playing the computer'), tg('anim', 'Piece animation', 'Slide pieces smoothly when they move'), tg('sound', 'Sound effects', 'Play sounds for moves, captures, checks and low time'), h('div', { class: 'row', style: 'margin:-2px 0 10px 54px' }, h('button', { onclick: testSound }, 'Test sound')), isCloud ? accountPanel() : backupPanel());
 }
 function themePanel() { // compact version used in modals
   const root = h('div'); let tab = 'colors', q = ''; const body = h('div', { class: 'scroll' }); const tabs = h('div', { class: 'tabs' });
