@@ -503,9 +503,7 @@ body.fs .adbox{display:none}
 @media (prefers-reduced-motion:reduce){.pf,.banner{animation:none}}
 
 /* ---- checkmate animations & shop ---- */
-.mfx{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:20;border-radius:inherit}
-.mfx .piece{position:absolute}
-.mfx-title{position:absolute;left:50%;top:50%;white-space:nowrap;font-family:var(--font-display);font-weight:900;font-size:clamp(24px,7vw,48px);letter-spacing:2px;text-shadow:0 3px 0 #0008,0 0 24px currentColor,0 0 4px #000}
+.mfx{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:20}
 .coins{display:inline-flex;align-items:center;gap:5px;font-weight:800;color:#d99a00}
 .shop{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
 .sitem{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:16px 12px;border-radius:14px;background:var(--surface2);border:2px solid transparent}
