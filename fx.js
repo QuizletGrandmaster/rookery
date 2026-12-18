@@ -33,8 +33,11 @@ function engine(g, S, king) {
   const parts = [], events = [];
   let shake = 0, flash = 0, flashColor = '#fff';
   const E = {
-    g, S, king, t: 0, u: S / 100,
-    add(p) { parts.push({ age: 0, life: 1, vx: 0, vy: 0, grav: 0, drag: 0, rot: 0, vr: 0, size: 1, color: '#fff', kind: 'glow', ...p }); },
+    g, S, king, quality: 1, t: 0, dt: STEP, u: S / 100,
+    add(p) {
+      if (E.quality < 1 && !p.update && (p.kind === undefined || p.kind === 'glow' || p.kind === 'spark' || p.kind === 'paper') && Math.random() > E.quality) return;
+      parts.push({ age: 0, life: 1, vx: 0, vy: 0, grav: 0, drag: 0, rot: 0, vr: 0, size: 1, color: '#fff', kind: 'glow', ...p });
+    },
     when(t, fn) { events.push({ t, fn }); },
     shake(v) { shake = Math.max(shake, v); }, flash(v, c = '#fff') { flash = Math.max(flash, v); flashColor = c; },
     get quake() { return shake; },
@@ -61,7 +64,7 @@ function engine(g, S, king) {
         const sc = 1 + (1 - eBack(p)) * 1.9, bob = p >= 1 ? Math.sin(t * 5 - i * .6) * .5 * u : 0;
         g.save(); g.translate(cx, bob); g.rotate((1 - eOut(p)) * (i % 2 ? .7 : -.7)); g.scale(sc, sc); g.globalAlpha = clamp(p * 2.5);
         g.lineJoin = 'round'; g.lineWidth = 2.6 * u; g.strokeStyle = '#140a02'; g.strokeText(ch, 0, u * .5);
-        g.shadowColor = colors[1]; g.shadowBlur = 3 * u; g.fillStyle = gr; g.fillText(ch, 0, 0); g.shadowBlur = 0;
+        g.fillStyle = gr; g.fillText(ch, 0, 0);
         const shine = (t * 1.1 - .9) % 2.2 * total - total / 2, d = Math.abs(cx - shine); // travelling highlight
         if (t > .9 && d < 9 * u) { g.globalAlpha = 1 - d / (9 * u); g.fillStyle = '#fff'; g.fillText(ch, 0, 0); }
         g.restore();
@@ -105,13 +108,13 @@ function engine(g, S, king) {
 function jag(x1, y1, x2, y2, d) { if (d < 1.2) return [[x2, y2]]; const mx = (x1 + x2) / 2 + rnd(-d, d), my = (y1 + y2) / 2 + rnd(-d, d) * .5; return [...jag(x1, y1, mx, my, d / 2), ...jag(mx, my, x2, y2, d / 2)]; }
 function strokeBolt(E, pts, color, w, alpha) {
   const { g, u } = E; g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = clamp(alpha); g.lineJoin = 'round'; g.lineCap = 'round';
-  for (const [lw, c, sh] of [[w * 3.2, color + '55', 4], [w * 1.4, color, 2], [w * .55, '#fff', 0]]) { g.strokeStyle = c; g.lineWidth = lw * u; g.shadowColor = color; g.shadowBlur = sh * u; g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x * u, y * u)); g.stroke(); }
+  for (const [lw, c] of [[w * 3.2, color + '55'], [w * 1.4, color], [w * .55, '#fff']]) { g.strokeStyle = c; g.lineWidth = lw * u; g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x * u, y * u)); g.stroke(); }
   g.restore();
 }
 function cracks(x, y, n, len) { return Array.from({ length: n }, (_, i) => { const a = i / n * TAU + rnd(-.25, .25), pts = [[x, y]]; let px = x, py = y, d = a; for (let s = 0; s < 6; s++) { d = a + rnd(-.6, .6); px += Math.cos(d) * len / 6 * rnd(.6, 1.4); py += Math.sin(d) * len / 6 * rnd(.6, 1.4); pts.push([px, py]); } return pts; }); }
 function drawCracks(E, lines, p, color, glow) {
   const { g, u } = E; g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
-  for (const l of lines) { const upto = p * (l.length - 1); g.beginPath(); g.moveTo(l[0][0] * u, l[0][1] * u); for (let i = 1; i < l.length; i++) { const f = clamp(upto - i + 1); if (!f) break; g.lineTo((l[i - 1][0] + (l[i][0] - l[i - 1][0]) * f) * u, (l[i - 1][1] + (l[i][1] - l[i - 1][1]) * f) * u); } g.strokeStyle = '#0d0603'; g.lineWidth = 1.3 * u; g.stroke(); if (glow) { g.shadowColor = color; g.shadowBlur = 2.5 * u; g.strokeStyle = color; g.lineWidth = .55 * u; g.stroke(); g.shadowBlur = 0; } }
+  for (const l of lines) { const upto = p * (l.length - 1); g.beginPath(); g.moveTo(l[0][0] * u, l[0][1] * u); for (let i = 1; i < l.length; i++) { const f = clamp(upto - i + 1); if (!f) break; g.lineTo((l[i - 1][0] + (l[i][0] - l[i - 1][0]) * f) * u, (l[i - 1][1] + (l[i][1] - l[i - 1][1]) * f) * u); } g.strokeStyle = '#0d0603'; g.lineWidth = 1.3 * u; g.stroke(); if (glow) { g.strokeStyle = color + '55'; g.lineWidth = 2.2 * u; g.stroke(); g.strokeStyle = color; g.lineWidth = .55 * u; g.stroke(); } }
   g.restore();
 }
 // cut the king into jagged shards that fly apart
@@ -166,7 +169,7 @@ const SHOWS = {
       const boom = () => {
         E.flash(.16 * power, color); E.shake(.9 * power); E.ring(tx, ty, color, 18 * power, .35);
         E.add({ x: tx, y: ty, life: .5, size: 9 * power, color, shrink: true });
-        const n = Math.round(90 * power);
+        const n = Math.round(72 * power);
         for (let i = 0; i < n; i++) {
           const a = i / n * TAU + rnd(-.05, .05), v = (type === 'ring' ? 62 : rnd(15, 72)) * power, c = type === 'multi' ? pick(PARTY) : type === 'willow' ? '#ffc55c' : color;
           E.add({ kind: 'spark', x: tx, y: ty, vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: type === 'willow' ? 1.3 : 2.2, grav: type === 'willow' ? 34 : 22, life: type === 'willow' ? rnd(1.6, 2.3) : rnd(.9, 1.5), size: type === 'willow' ? 1.5 : 2.1, color: c, twinkle: true, trail: type === 'willow' ? .22 : .05 });
@@ -240,22 +243,21 @@ const SHOWS = {
     const flame = (px, py, size, vy, life) => E.add({ x: px, y: py, vx: rnd(-4, 4), vy, grav: -30, drag: .9, life, size, shrink: true, color: pick(['#ff2400', '#ff5a00', '#ff9100', '#ffc400']) });
     E.when(.45, () => { E.shake(2.4); E.flash(.5, '#ff8a00'); E.ring(x, y, '#ff7a00', 60, .6, 4); E.burst(x, y, 50, { speed: 60, color: '#ffc400', kind: 'spark', lift: 30 }); });
     E.when(1.9, () => { E.shake(3.5); E.flash(.65, '#ffb020'); E.ring(x, y, '#ffc400', 110, .9, 4); E.burst(x, y, 90, { speed: 85, color: '#ff8a00', kind: 'spark', lift: 45, life: 1.6 }); });
-    let acc = 0;
+    const per = (n) => Math.floor(n * E.dt * 60 + Math.random()); // n per 60th of a second, whatever the frame rate
     return () => {
       const { g, u, t } = E, heat = at(t, .35, 1.4) * (1 - at(t, 3.6, 4.4));
       E.fill('#1c0300', .7 * at(t, 0, .5));
       drawCracks(E, lines, eOut(at(t, .15, 1.1)), '#ff6a00', true);
-      acc += 1;
       if (t > .3 && t < 3.6) {
-        for (const l of lines) if (Math.random() < .5 * heat) { const [px, py] = l[Math.floor(rnd(0, l.length))]; flame(px, py, rnd(1.2, 3), rnd(-25, -8), rnd(.3, .8)); }
-        for (let i = 0; i < 4 * heat; i++) flame(rnd(-2, 102), rnd(101, 108), rnd(2, 5.5), rnd(-52, -12), rnd(.4, 1)); // wall of fire
-        for (let i = 0; i < 5; i++) if (t > .45) flame(x + rnd(-5, 5), y + rnd(1, 6), rnd(2, 4.6), rnd(-38, -14), rnd(.4, .9));
-        if (acc % 2 === 0) E.add({ x: rnd(0, 100), y: rnd(60, 104), vx: rnd(-6, 6), vy: rnd(-45, -18), drag: .2, life: rnd(1, 2), size: rnd(.4, 1), color: '#ffb000' });
-        if (acc % 5 === 0 && t > 1) E.add({ kind: 'smoke', x: x + rnd(-10, 10), y: y - rnd(4, 12), vx: rnd(-5, 5), vy: rnd(-24, -12), size: rnd(4, 8), color: '#140c0a', life: rnd(1.2, 2.2) });
+        for (const l of lines) if (Math.random() < .5 * heat * E.dt * 60) { const [px, py] = l[Math.floor(rnd(0, l.length))]; flame(px, py, rnd(1.2, 3), rnd(-25, -8), rnd(.3, .8)); }
+        for (let i = per(4 * heat); i > 0; i--) flame(rnd(-2, 102), rnd(101, 108), rnd(2, 5.5), rnd(-52, -12), rnd(.4, 1)); // wall of fire
+        for (let i = per(5); i > 0; i--) if (t > .45) flame(x + rnd(-5, 5), y + rnd(1, 6), rnd(2, 4.6), rnd(-38, -14), rnd(.4, .9));
+        if (per(.5)) E.add({ x: rnd(0, 100), y: rnd(60, 104), vx: rnd(-6, 6), vy: rnd(-45, -18), drag: .2, life: rnd(1, 2), size: rnd(.4, 1), color: '#ffb000' });
+        if (per(.2) && t > 1) E.add({ kind: 'smoke', x: x + rnd(-10, 10), y: y - rnd(4, 12), vx: rnd(-5, 5), vy: rnd(-24, -12), size: rnd(4, 8), color: '#140c0a', life: rnd(1.2, 2.2) });
       }
       E.drawParts();
       const burn = at(t, .9, 2.2); // king chars, then dissolves top-down into ash
-      if (burn < 1) { g.save(); g.beginPath(); g.rect((x - 12) * u, (y - 7 + 14 * burn) * u, 24 * u, 30 * u); g.clip(); E.drawKing(x + rnd(-.35, .35) * at(t, .5, 1.5), y, { scale: 1.2, filter: `brightness(${1 - .8 * at(t, .5, 1.5)}) sepia(${at(t, .5, 1)}) saturate(3)` }); g.restore(); if (burn > 0) { for (let i = 0; i < 3; i++) E.add({ kind: 'shard', color: pick(['#222', '#444', '#1a1010']), x: x + rnd(-4, 4), y: y - 7 + 14 * burn, vx: rnd(-12, 18), vy: rnd(-26, -8), grav: -4, drag: .8, vr: rnd(-6, 6), pts: [[-.6, -.4], [.7, -.2], [0, .7]], life: rnd(.8, 1.7) }); E.glow(x, y - 7 + 14 * burn, 6, '#ffb000', .9); } }
+      if (burn < 1) { g.save(); g.beginPath(); g.rect((x - 12) * u, (y - 7 + 14 * burn) * u, 24 * u, 30 * u); g.clip(); E.drawKing(x + rnd(-.35, .35) * at(t, .5, 1.5), y, { scale: 1.2, filter: `brightness(${1 - .8 * at(t, .5, 1.5)}) sepia(${at(t, .5, 1)}) saturate(3)` }); g.restore(); if (burn > 0) { for (let i = per(3); i > 0; i--) E.add({ kind: 'shard', color: pick(['#222', '#444', '#1a1010']), x: x + rnd(-4, 4), y: y - 7 + 14 * burn, vx: rnd(-12, 18), vy: rnd(-26, -8), grav: -4, drag: .8, vr: rnd(-6, 6), pts: [[-.6, -.4], [.7, -.2], [0, .7]], life: rnd(.8, 1.7) }); E.glow(x, y - 7 + 14 * burn, 6, '#ffb000', .9); } }
       E.vignette(50, 50, 34, 74, '#ff3a00', heat * (.45 + .1 * Math.sin(t * 17)));
       E.title(2.0, y > 50 ? 33 : 62, ['#fff7c2', '#ffae00', '#e02000']);
     };
@@ -263,7 +265,7 @@ const SHOWS = {
 
   galaxy(E, x, y) {
     const BOOM = 2.15, stars = Array.from({ length: 110 }, () => ({ x: rnd(0, 100), y: rnd(0, 100), r: rnd(.2, .7), ph: rnd(0, TAU) }));
-    const disc = Array.from({ length: 420 }, () => ({ a: rnd(0, TAU), r: rnd(6, 62), s: rnd(.35, 1.15), c: pick(['#b06cff', '#00d4ff', '#f107a3', '#ffffff', '#6a5cff']) }));
+    const disc = Array.from({ length: 260 }, () => ({ a: rnd(0, TAU), r: rnd(6, 62), s: rnd(.35, 1.15), c: pick(['#b06cff', '#00d4ff', '#f107a3', '#ffffff', '#6a5cff']) }));
     E.when(BOOM, () => {
       E.flash(1, '#f4eaff'); E.shake(5.5); for (const [c, m, d] of [['#fff', 60, .5], ['#b06cff', 100, .9], ['#00d4ff', 140, 1.2], ['#f107a3', 80, 1]]) E.ring(x, y, c, m, d, 4);
       for (let i = 0; i < 230; i++) { const a = rnd(0, TAU), v = rnd(20, 130); E.add({ kind: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: 1.4, life: rnd(.8, 2), size: rnd(1, 2.6), color: pick(['#b06cff', '#00d4ff', '#f107a3', '#ffffff']), twinkle: true }); }
@@ -275,12 +277,14 @@ const SHOWS = {
       E.fill('#06021a', .92 * at(t, 0, .5));
       for (const s of stars) { const k = live ? 1 - pull * .55 : 1, sx = x + (s.x - x) * k, sy = y + (s.y - y) * k; E.glow(sx, sy, s.r * 2.2, '#cfe0ff', .45 + .4 * Math.sin(t * 5 + s.ph)); }
       if (live) {
-        g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
-        for (const d of disc) { d.a += STEP * (26 + 90 * pull) / (d.r + 4) * d.s; const r = d.r * (1 - pull * .82) * open, r2 = r * 1.03, da = .1 + .35 * pull + 3 / (d.r + 6); g.strokeStyle = d.c; g.globalAlpha = clamp(1.1 - d.r / 80); g.lineWidth = d.s * .7 * u; g.beginPath(); g.moveTo((x + Math.cos(d.a) * r) * u, (y + Math.sin(d.a) * r * .55) * u); g.lineTo((x + Math.cos(d.a - da) * r2) * u, (y + Math.sin(d.a - da) * r2 * .55) * u); g.stroke(); }
+        g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.globalAlpha = .75; g.lineWidth = .65 * u;
+        const paths = {};
+        for (const d of disc) { d.a += E.dt * (26 + 90 * pull) / (d.r + 4) * d.s; const r = d.r * (1 - pull * .82) * open, r2 = r * 1.03, da = .1 + .35 * pull + 3 / (d.r + 6), path = paths[d.c] || (paths[d.c] = new Path2D()); path.moveTo((x + Math.cos(d.a) * r) * u, (y + Math.sin(d.a) * r * .55) * u); path.lineTo((x + Math.cos(d.a - da) * r2) * u, (y + Math.sin(d.a - da) * r2 * .55) * u); }
+        for (const c in paths) { g.strokeStyle = c; g.stroke(paths[c]); }
         g.restore();
         const R = (3 + 6 * open) * (1 - at(t, BOOM - .22, BOOM) * .9);
         E.glow(x, y, R * 2.7, '#8a3cff', open); g.fillStyle = '#000'; g.beginPath(); g.arc(x * u, y * u, R * u, 0, TAU); g.fill();
-        g.save(); g.strokeStyle = '#e9d0ff'; g.shadowColor = '#b06cff'; g.shadowBlur = 3 * u; g.lineWidth = .7 * u; g.beginPath(); g.arc(x * u, y * u, R * 1.08 * u, 0, TAU); g.stroke(); g.restore();
+        g.save(); g.strokeStyle = '#e9d0ff'; g.lineWidth = .7 * u; g.beginPath(); g.arc(x * u, y * u, R * 1.08 * u, 0, TAU); g.stroke(); g.restore();
         const s = eIn(at(t, .7, 1.85)); E.drawKing(x + Math.cos(t * 9) * 7 * Math.sin(Math.PI * s), y + Math.sin(t * 9) * 4 * Math.sin(Math.PI * s), { rot: s * 16, scale: 1.2 * (1 - s) });
       } else {
         const q = at(t, BOOM, BOOM + 1.6); g.save(); g.globalCompositeOperation = 'lighter'; g.translate(x * u, y * u); g.rotate(t * .5);
@@ -329,33 +333,33 @@ const SHOWS = {
 export function playMate(board, kind, x, y, key) {
   if (!board || !board.isConnected) return null;
   board._mfx && board._mfx.stop();
-  const S = board.clientWidth || 400, dpr = Math.min(2, window.devicePixelRatio || 1);
+  const S = board.clientWidth || 400, dpr = Math.min(1.25, window.devicePixelRatio || 1);
   const cv = document.createElement('canvas'); cv.className = 'mfx'; cv.width = cv.height = Math.round(S * dpr); board.appendChild(cv);
   const g = cv.getContext('2d');
   const real = [...board.querySelectorAll('.layer .piece.' + key)], sample = real[0];
   const url = sample && (getComputedStyle(sample).backgroundImage.match(/url\("(.*)"\)/) || [])[1];
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, DUR = calm ? 2 : 4.8;
-  let E = null, draw = null, raf = 0, dead = false, started = 0, simulated = 0;
+  let E = null, draw = null, raf = 0, dead = false, last = 0, born = 0, simulated = 0;
   const handle = {
     stop() { if (dead) return; dead = true; cancelAnimationFrame(raf); cv.remove(); real.forEach(p => { p.style.visibility = ''; }); board.style.transform = ''; board._mfx = null; },
-    seek(to) { // advance the simulation to `to` seconds and draw that frame
+    advance(dt) { // move the show on by dt seconds and draw exactly one frame
       if (!E || dead) return;
-      while (simulated < to) {
-        simulated += STEP; E.t = simulated; E.step(STEP);
-        g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, S, S); g.save(); const [dx, dy] = E.offset(); g.translate(dx * E.u, dy * E.u);
-        g.globalAlpha = 1; draw(); E.post(); g.restore();
-      }
+      simulated += dt; E.t = simulated; E.dt = dt; E.step(dt);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, S, S); g.save(); const [dx, dy] = E.offset(); g.translate(dx * E.u, dy * E.u);
+      g.globalAlpha = 1; draw(); E.post(); g.restore();
       cv.style.opacity = 1 - at(simulated, DUR - .5, DUR);
       board.style.transform = E.quake > .05 ? `translate(${rnd(-E.quake, E.quake) * E.u * .5}px,${rnd(-E.quake, E.quake) * E.u * .5}px)` : '';
     },
+    seek(to) { while (!dead && E && simulated < to) handle.advance(STEP); }, // frame-by-frame, for checking a moment
     ready: null,
   };
   board._mfx = handle;
   const loop = (now) => {
     if (dead) return; if (!board.isConnected) return handle.stop();
-    if (!started) started = now - simulated * 1000;
-    handle.seek((now - started) / 1000);
-    if (simulated >= DUR) return handle.stop();
+    const dt = last ? Math.min(.1, Math.max(.001, (now - last) / 1000)) : STEP; last = now; // slow devices: fewer frames, never a backlog
+    if (E) E.quality = dt > .028 ? Math.max(.3, E.quality * .85) : Math.min(1, E.quality + .02); // fewer particles if frames run long
+    handle.advance(dt); born = born || now;
+    if (simulated >= DUR || now - born > DUR * 2000) return handle.stop(); // never linger on a struggling device
     raf = requestAnimationFrame(loop);
   };
   handle.ready = new Promise((resolve) => {
