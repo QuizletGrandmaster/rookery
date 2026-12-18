@@ -185,6 +185,18 @@ const snd = {
   start: () => sample('GenericNotify', () => tone(440, .1, 'sine', .15)), brilliant: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .35, 'sine', .16, i * .07)); tone(2093, .6, 'triangle', .06, .35); },
   low: () => { if (Date.now() - lowAt > 8000) { lowAt = Date.now(); sample('LowTime', () => tone(1000, .05, 'square', .08)); } },
 };
+/* checkmate sound (checkmate.m4a), played with the checkmate animation */
+let mateBuf = null, mateSrc = null;
+async function mateSound() {
+  if (!S.sound) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state !== 'running') actx.resume();
+    mateBuf = mateBuf || await (await fetch('checkmate.m4a')).arrayBuffer().then(b => actx.decodeAudioData(b));
+    try { mateSrc && mateSrc.stop(); } catch {}
+    mateSrc = actx.createBufferSource(); mateSrc.buffer = mateBuf; mateSrc.connect(actx.destination); mateSrc.start();
+  } catch (e) { console.warn('checkmate sound', e); }
+}
 // checkmate has its own sound (mateSound), so a mating move only plays the move itself
 function moveSound(san) { if (/\+/.test(san)) snd.check(); else if (san.includes('x')) snd.capture(); else snd.move(); }
 /* end-of-game jingle for a finished board: silent on checkmate, which mateSound covers */
