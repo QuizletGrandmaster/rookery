@@ -3,6 +3,7 @@ import { loadBook, bookReady, inBook, nameAt, bookMoves, lookupOpening } from '.
 import { Chess } from './vendor/chess.js';
 import * as BE from './backend.js';
 import { ADS } from './ads-config.js';
+import { MATE_FX, playMate } from './fx.js';
 const CLOUD = await BE.init(); // signs the player in (or falls back to local demo mode) before anything reads saved data
 const isCloud = CLOUD.mode === 'cloud';
 import { Board } from './board.js';
@@ -184,8 +185,30 @@ function showBackup(title, intro, text = backupText()) {
   modal(h('div', {}, h('h2', {}, title), intro ? h('p', { class: 'dim small', style: 'margin:6px 0 10px' }, intro) : '', ta,
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => downloadJson(text) }, 'Save as .json file'), h('button', { onclick: () => { ta.select(); try { navigator.clipboard.writeText(text).then(() => toast('Copied — paste it into a .json file')).catch(() => toast('Press Ctrl/Cmd+C to copy')); } catch { toast('Press Ctrl/Cmd+C to copy'); } } }, 'Copy'))));
 }
+/* ============ COINS ============ */
+// Coins are kept with your settings (so they follow your account). They only buy cosmetics, and like everything computed in the browser they are not cheat-proof.
+const wallet = () => (S.wallet = S.wallet || { c: 0, own: ['classic'], eq: 'classic' });
+const saveWallet = () => { lsSet('settings', JSON.stringify(S)); refreshSide(); };
+function earn(n, why) { if (!(n > 0)) return; wallet().c += n; saveWallet(); toast(`🪙 +${n} coins — ${why}`); }
+const BRILLIANT_COINS = 15;
+const earnBrilliant = () => earn(BRILLIANT_COINS, 'brilliant move!');
+/* online: 50 win, 30 draw, 20 loss (ratings do not matter). Bots and coaches pay less, more for stronger ones: a loss is worth 2 + elo/300, a draw 1.5×, a win 2×. */
+function gameCoins(e) {
+  if (!e || e.result === '*' || !e.sans || (e.sans.length < 10 && !/checkmate/i.test(e.reason || ''))) return 0; // tiny games pay nothing
+  const me = e.me || 'w', outcome = e.result === '1/2-1/2' ? 'draw' : (e.result === '1-0') === (me === 'w') ? 'win' : 'loss';
+  if (e.kind === 'online') return outcome === 'win' ? 50 : outcome === 'draw' ? 30 : 20;
+  const m = String(me === 'w' ? e.b : e.w).match(/\((?:Bot|Coach) (\d+)/), base = 2 + Math.round(Math.min(3200, m ? +m[1] : 400) / 300);
+  return Math.round(base * (outcome === 'win' ? 2 : outcome === 'draw' ? 1.5 : 1));
+}
+/* ---- checkmate animation on a live board ---- */
+function mateFx(board, fen) {
+  if (!board || board.mated === fen) return; board.mated = fen;
+  const loser = fen.split(' ')[1], sq = kingSq(fen, loser); if (!sq) return;
+  const at = board.sqPos(sq), x = (at.x / 100 + .5) * 12.5, y = (at.y / 100 + .5) * 12.5;
+  setTimeout(() => playMate(board.el, wallet().eq, x, y, loser + 'K'), 350);
+}
 function pushHist(e) {
-  ME.hist.unshift(e);
+  ME.hist.unshift(e); earn(gameCoins(e), e.result === '1/2-1/2' ? 'draw' : (e.result === '1-0') === ((e.me || 'w') === 'w') ? 'you won!' : 'game played');
   if (isCloud) { BE.addGame(e); ME.hist.length = Math.min(ME.hist.length, 300); return saveMe(); } // cloud: every game is stored in the account
   if (ME.hist.length > HCAP) {
     const full = backupText(); ME.hist.length = HCAP; saveMe();
@@ -408,6 +431,7 @@ const PAGES = [
   { g: 'Customize', r: 'pieces', c: '#d4a000', t: 'Pieces', d: 'Choose a piece set', i: 'crown', kw: 'theme set style' },
   { g: 'Customize', r: 'colors', c: '#e91e63', t: 'Colour schemes', d: 'Change the look of the whole site', i: 'palette', kw: 'theme color colour scheme dark light kiwi monkeytype' },
   { g: 'Customize', r: 'options', c: '#607d8b', t: 'Options', d: 'Sound, animation and display preferences', i: 'sliders', kw: 'settings sound coordinates highlight' },
+  { g: 'You', r: 'shop', c: '#f9a825', t: 'Shop', d: 'Spend your coins on checkmate animations', i: 'crown', kw: 'coins store buy checkmate animation effects unlock' },
   { g: 'You', r: 'profile', c: '#1e88e5', t: 'Profile', d: 'Your ratings and name', i: 'user', kw: 'rating name stats' },
   { g: 'You', r: 'history', c: '#ff7043', t: 'Game history', d: 'Every game you play — online, bots and coaches', i: 'clock', kw: 'pgn past games' },
 ];
@@ -429,7 +453,7 @@ function go(p = 'play', arg, fromHash) {
   const pg = PAGES.find(x => x.r === p);
   $('#ptitle').textContent = p === 'game' ? 'Game' : pg ? pg.t : 'Rookery'; $('#psub').textContent = p === 'game' ? (G && G.role ? `${tcName(G.time, G.inc)} · ${G.rated ? 'Rated' : 'Casual'}` : 'Spectating') : pg ? pg.d : '';
   view.replaceChildren(); $('#modal').hidden = true;
-  ({ play: vHome, game: vGame, computer: vComputer, analysis: vAnalysis, openings: vOpenings, opcoach: vOpCoach, puzzles: vPuzzles, coaches: vCoaches, watch: vWatch, fish: vFish, local: vLocal, leaderboard: vLeaderboard, boards: () => vThemes('boards'), pieces: () => vThemes('pieces'), colors: () => vThemes('colors'), options: () => vThemes('options'), profile: vUser, history: vHistory }[p] || vHome)(arg);
+  ({ play: vHome, game: vGame, computer: vComputer, analysis: vAnalysis, openings: vOpenings, opcoach: vOpCoach, puzzles: vPuzzles, coaches: vCoaches, watch: vWatch, fish: vFish, local: vLocal, leaderboard: vLeaderboard, boards: () => vThemes('boards'), pieces: () => vThemes('pieces'), colors: () => vThemes('colors'), options: () => vThemes('options'), profile: vUser, shop: vShop, history: vHistory }[p] || vHome)(arg);
   if (AD_PAGES.includes(p)) addAd();
   window.scrollTo(0, 0);
 }
@@ -611,10 +635,11 @@ function vGame() {
   const resText = () => G.result === '1-0' ? 'White wins' : G.result === '0-1' ? 'Black wins' : G.result === '1/2-1/2' ? 'Draw' : 'Game aborted';
   function render() {
     if (!G || G.id !== g0.id) return;
-    const st = G; if (!rp || rp.verbose.length !== len()) { rp = replay(st.sans); if (len() > lastLen && lastLen >= 0 && ply === null && len() >= 1) brilliantCheck(ui.board, rp.fens[len() - 1], rp.verbose[len() - 1], len() % 2 ? 'w' : 'b'); lastLen = len(); }
+    const st = G; if (!rp || rp.verbose.length !== len()) { rp = replay(st.sans); if (len() > lastLen && lastLen >= 0 && ply === null && len() >= 1) brilliantCheck(ui.board, rp.fens[len() - 1], rp.verbose[len() - 1], len() % 2 ? 'w' : 'b', G.role === (len() % 2 ? 'w' : 'b') ? earnBrilliant : null); lastLen = len(); }
     if (orient === null) { orient = st.role === 'b' ? 'b' : 'w'; ui.setOrientation(orient); ui.board.setFen(rp.fens[len()], false); }
     const p = ply === null ? len() : ply;
     ui.board.setFen(rp.fens[p]); ui.board.setLast(p > 0 ? rp.verbose[p - 1] : null);
+    if (p === len() && p > 0 && /#/.test(rp.verbose[p - 1].san)) mateFx(ui.board, rp.fens[p]);
     const tn = rp.fens[p].split(' ')[1]; ui.board.setCheck(p > 0 && /[+#]/.test(rp.verbose[p - 1].san) ? kingSq(rp.fens[p], tn) : null);
     for (const c of ['w', 'b']) { const u = c === 'w' ? st.w : st.b; ui.bars[c].nm.textContent = u.name; ui.bars[c].rt.textContent = `(${u.rating}${st.ratingChange ? (st.ratingChange[c] >= 0 ? ' +' : ' ') + st.ratingChange[c] : ''})`; }
     setCaps(ui, rp.fens[p]); drawMoves(ui, st.sans, p, setPly); setOp(st.sans.slice(0, p));
@@ -746,6 +771,33 @@ function rankBanner(tops) {
     h('div', { class: 'bn-t' }, h('b', {}, b.t), h('span', {}, best ? `#${best[1]} in ${CATN[best[0]]} · ${b.sub}` : (isCloud ? (tops ? 'Finish a rated game to enter a leaderboard' : 'Loading your ranks…') : 'Sign in with an online account to get a rank'))),
     h('div', { class: 'bn-r' }, ...Object.entries(ranks).sort((a, c) => a[1] - c[1]).map(([c, r]) => h('span', { class: 'bn-c' + (r === 1 ? ' one' : '') }, `${CATN[c]} #${r}`))));
 }
+/* ============ SHOP ============ */
+function vShop() {
+  const box = h('div', { class: 'stack' }); view.append(box);
+  const stageBox = h('div', { style: 'max-width:420px;margin:0 auto;width:100%' }), el = h('div'); stageBox.append(el);
+  const MATE = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3'; let demo = null;
+  const preview = (id) => { const at = demo.sqPos('e1'); demo.el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); playMate(demo.el, id, (at.x / 100 + .5) * 12.5, (at.y / 100 + .5) * 12.5, 'wK'); };
+  const list = h('div', { class: 'shop' }), bal = h('span', { class: 'coins' });
+  function draw() {
+    const w = wallet(); bal.textContent = `🪙 ${w.c.toLocaleString()} coins`;
+    list.replaceChildren(...MATE_FX.map(f => { const own = f.price === 0 || w.own.includes(f.id), on = w.eq === f.id;
+      return h('div', { class: 'sitem' + (on ? ' on' : '') }, h('div', { class: 'ic' }, f.icon), h('b', {}, f.name), h('p', {}, f.desc),
+        h('div', { class: 'coins' }, own ? (on ? '✓ Equipped' : 'Owned') : `🪙 ${f.price}`),
+        h('div', { class: 'row' }, h('button', { onclick: () => preview(f.id) }, 'Preview'),
+          own ? h('button', { class: 'primary', disabled: on, onclick: () => { w.eq = f.id; saveWallet(); draw(); } }, 'Equip')
+            : h('button', { class: 'primary', disabled: w.c < f.price, title: w.c < f.price ? `You need ${f.price - w.c} more coins` : '', onclick: () => { if (w.c < f.price || !confirm(`Buy “${f.name}” for ${f.price} coins?`)) return; w.c -= f.price; w.own.push(f.id); w.eq = f.id; saveWallet(); toast(`${f.name} unlocked and equipped`); draw(); preview(f.id); } }, 'Buy'))); }));
+  }
+  box.append(
+    h('div', { class: 'card' }, h('h2', {}, 'Checkmate animations', h('span', { style: 'margin-left:auto' }, bal)), h('p', { class: 'dim small', style: 'margin:6px 0 12px' }, 'Your equipped animation plays whenever a game you’re watching ends in checkmate.'), stageBox),
+    h('div', { class: 'card' }, list),
+    h('div', { class: 'card' }, h('h2', {}, 'How to earn coins'), h('ul', { class: 'small', style: 'margin:6px 0 0;padding-left:18px;line-height:1.7' },
+      h('li', {}, 'Online game: 50 for a win, 30 for a draw, 20 for a loss. Ratings don’t matter.'),
+      h('li', {}, 'Bots and coaches: less, but stronger ones pay more. Winning doubles it (a 1400 bot pays 14 for a win, a 3200 bot 26).'),
+      h('li', {}, `Every brilliant move you play: ${BRILLIANT_COINS} coins.`),
+      h('li', {}, 'Games shorter than 5 moves each pay nothing unless they end in checkmate. Abandoned games and two-player games pay nothing.'))));
+  demo = new Board(el, { coords: false }); demo.setFen(MATE, false); draw();
+}
+
 /* ============ LEADERBOARD ============ */
 const LB = { cat: 'blitz' };
 async function vLeaderboard() {
@@ -813,6 +865,7 @@ function vLocal() {
   const load = (fen) => { try { const c = new Chess(fen.trim()); chess = c; startFen = c.fen() === new Chess().fen() ? null : c.fen(); fens = [c.fen()]; last = [null]; ply = null; seenN = 0; ui.board.setOrientation(c.turn()); ui.setBars(c.turn()); render(); return true; } catch { return false; } };
   function render() {
     const hist = chess.history({ verbose: true }), p = ply === null ? hist.length : ply;
+    if (p === hist.length && chess.isCheckmate()) mateFx(ui.board, fens[p]);
     ui.board.setFen(fens[p]); ui.board.setLast(last[p]); ui.board.setCheck(p === hist.length && chess.inCheck() ? kingSq(fens[p], chess.turn()) : null); ui.board.setArrows([]);
     setCaps(ui, fens[p]); drawMoves(ui, hist.map(m => m.san), p, set); setOp(hist.slice(0, p).map(m => m.san));
     ui.status.className = 'status' + (chess.isGameOver() ? ' over' : '');
@@ -1032,8 +1085,9 @@ function vComputer(pick) {
       if (over) saveOnce();
       setNames();
       const hist = chess.history({ verbose: true }); const fens = replay(chess.history()).fens; const p = ply === null ? hist.length : ply;
-      seenN = Math.min(seenN, hist.length); if (hist.length > seenN) { if (ply === null) brilliantCheck(ui.board, fens[hist.length - 1], hist[hist.length - 1], hist.length % 2 ? 'w' : 'b'); seenN = hist.length; }
+      seenN = Math.min(seenN, hist.length); if (hist.length > seenN) { if (ply === null) brilliantCheck(ui.board, fens[hist.length - 1], hist[hist.length - 1], hist.length % 2 ? 'w' : 'b', mine === (hist.length % 2 ? 'w' : 'b') ? earnBrilliant : null); seenN = hist.length; }
       ui.board.setFen(fens[p]); ui.board.setLast(p > 0 ? hist[p - 1] : null);
+      if (p === hist.length && chess.isCheckmate()) mateFx(ui.board, fens[p]);
       ui.board.setCheck(chess.inCheck() && p === hist.length ? kingSq(fens[p], chess.turn()) : null);
       ui.board.setArrows(hint && p === hist.length ? [hint] : []);
       setCaps(ui, fens[p]); drawMoves(ui, hist.map(m => m.san), p, set); setOp(hist.slice(0, p).map(m => m.san)); if (evBar) updEval(fens[p]); showClocks();
@@ -1177,13 +1231,13 @@ function celebrateBrilliant(board, sq, san) {
   setTimeout(() => { board.el.classList.remove('bfx-pulse'); }, 1100); setTimeout(() => fx.remove(), 3200);
   setTimeout(() => { document.body.classList.add('bfx-shake'); setTimeout(() => document.body.classList.remove('bfx-shake'), 650); }, 240);
 }
-function brilliantCheck(board, fenBefore, mv, col) { // evaluates only candidate sacrifices, so it is cheap
-  if (!S.fx || !mv) return; try { if (!isSacrifice(fenBefore, mv)) return; } catch { return; } const key = fenBefore + mv.san; if (brSeen.has(key)) return; brSeen.add(key);
+function brilliantCheck(board, fenBefore, mv, col, pay) { // evaluates only candidate sacrifices, so it is cheap
+  if ((!S.fx && !pay) || !mv) return; try { if (!isSacrifice(fenBefore, mv)) return; } catch { return; } const key = fenBefore + mv.san; if (brSeen.has(key)) return; brSeen.add(key);
   (async () => {
     try {
       const after = new Chess(fenBefore); after.move(mv.san); const me = (w) => col === 'w' ? w : 100 - w;
       const eb = await evalMulti(fenBefore, 260), ea = await evalMulti(after.fen(), 260);
-      if (judgeBrilliant(fenBefore, mv, eb, ea, col, myRating())) celebrateBrilliant(board, mv.to, mv.san);
+      if (judgeBrilliant(fenBefore, mv, eb, ea, col, myRating())) { if (pay) pay(); celebrateBrilliant(board, mv.to, mv.san); }
     } catch {}
   })();
 }
@@ -1547,7 +1601,7 @@ function vCoaches() {
         else { try { const c2 = new Chess(chess.fen()); const rm = c2.moves({ verbose: true }).find(x => x.from + x.to + (x.promotion || '') === l0.move); if (rm && rm.captured && PV[rm.captured] >= 3) why = pick([co.v.hang], { p: PZN[rm.captured], sq: rm.to }); } catch {} }
       }
       const vars = { m: mv.san, b: bestSan || 'another move', why, o: opening ? `${opening.eco} ${opening.name}.` : '' };
-      let text = pick(co.v[t], vars); if (t === 'brilliant') { celebrateBrilliant(ui.board, mv.to, mv.san); const ex = explainBrilliant(fenB, mv.san, ea, col); if (ex) text += ' ' + ex; }
+      let text = pick(co.v[t], vars); if (t === 'brilliant') { earnBrilliant(); celebrateBrilliant(ui.board, mv.to, mv.san); const ex = explainBrilliant(fenB, mv.san, ea, col); if (ex) text += ' ' + ex; }
       const bad = ['mistake', 'blunder', 'miss'].includes(t);
       if (bad && pause && !chess.isGameOver()) {
         waiting = true; busy = false;
@@ -1573,6 +1627,7 @@ function vCoaches() {
     function render() {
       if (over) saveOnce();
       const hist = chess.history({ verbose: true }), fens = replay(hist.map(m => m.san)).fens;
+      if (chess.isCheckmate()) mateFx(ui.board, chess.fen());
       ui.board.setFen(chess.fen()); ui.board.setLast(last); ui.board.setCheck(chess.inCheck() ? kingSq(chess.fen(), chess.turn()) : null); ui.board.setArrows(arrows);
       setCaps(ui, chess.fen()); drawMoves(ui, hist.map(m => m.san), hist.length, () => {}); setOp(hist.map(m => m.san));
       ui.status.className = 'status' + (over ? ' over' : ''); ui.status.replaceChildren(busy && !waiting ? h('span', { class: 'spin' }) : '', over ? (resigned ? 'You resigned' : chess.isCheckmate() ? (chess.turn() === mine ? `Checkmate — ${co.name} wins` : 'Checkmate — you win! 🎉') : 'Draw') : waiting ? 'Your coach is waiting for you' : busy ? `${co.name} is thinking…` : 'Your move');
@@ -1878,7 +1933,7 @@ function buildSidebar() {
 function refreshSide() {
   const uc = $('#ucard'); if (!uc) return;
   const best = Object.entries(ME.ratings).sort((a, b) => b[1] - a[1])[0];
-  uc.replaceChildren(myFrame(40), h('div', {}, h('div', { class: 'nmx' }, ME.name), h('div', { class: 'sub' }, `${best[0]} ${best[1]}`)));
+  uc.replaceChildren(myFrame(40), h('div', {}, h('div', { class: 'nmx' }, ME.name), h('div', { class: 'sub' }, `${best[0]} ${best[1]}`, h('span', { class: 'coins', style: 'margin-left:8px' }, `🪙 ${wallet().c.toLocaleString()}`))));
   const np = $('#netpill'); if (np) np.replaceChildren(h('span', { class: 'dot' + (netState === 'ok' ? ' ok' : '') }), netState === 'ok' ? (isCloud ? (peers.length ? `Online · ${peers.length} searching or playing` : 'Online') : `Online · ${peers.length + 1} here`) : netState === 'offline' ? 'Offline (solo modes only)' : 'Connecting…');
   const lb = $('#liveBadge'); if (lb) { const n = liveGames().length; lb.hidden = !n; lb.textContent = n + ' live'; lb.classList.add('hot'); }
 }
