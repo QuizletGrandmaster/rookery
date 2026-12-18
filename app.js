@@ -153,6 +153,18 @@ const snd = {
   check: () => { tone(660, .1, 'square', .1); tone(880, .1, 'square', .1, .08) }, end: () => { [523, 392, 330].forEach((f, i) => tone(f, .25, 'sine', .2, i * .15)) },
   start: () => { tone(440, .1, 'sine', .15); tone(660, .15, 'sine', .15, .1) }, brilliant: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .35, 'sine', .16, i * .07)); tone(2093, .6, 'triangle', .06, .35); }, low: () => tone(1000, .05, 'square', .08),
 };
+/* checkmate sound (checkmate.m4a), played with the checkmate animation */
+let mateBuf = null, mateSrc = null;
+async function mateSound() {
+  if (!S.sound) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    mateBuf = mateBuf || await (await fetch('checkmate.m4a')).arrayBuffer().then(b => actx.decodeAudioData(b));
+    try { mateSrc && mateSrc.stop(); } catch {}
+    mateSrc = actx.createBufferSource(); mateSrc.buffer = mateBuf; mateSrc.connect(actx.destination); mateSrc.start();
+  } catch (e) { console.warn('checkmate sound', e); }
+}
 function moveSound(san) { san.includes('x') ? snd.capture() : snd.move(); if (/[+#]/.test(san)) snd.check(); }
 
 /* ============ identity & local profile ============ */
@@ -205,7 +217,7 @@ function mateFx(board, fen) {
   if (!board || board.mated === fen) return; board.mated = fen;
   const loser = fen.split(' ')[1], sq = kingSq(fen, loser); if (!sq) return;
   const at = board.sqPos(sq), x = (at.x / 100 + .5) * 12.5, y = (at.y / 100 + .5) * 12.5;
-  setTimeout(() => playMate(board.el, wallet().eq, x, y, loser + 'K'), 350);
+  setTimeout(() => { if (!board.el.isConnected) return; mateSound(); playMate(board.el, wallet().eq, x, y, loser + 'K'); }, 350);
 }
 function pushHist(e) {
   ME.hist.unshift(e); earn(gameCoins(e), e.result === '1/2-1/2' ? 'draw' : (e.result === '1-0') === ((e.me || 'w') === 'w') ? 'you won!' : 'game played');
@@ -776,7 +788,7 @@ function vShop() {
   const box = h('div', { class: 'stack' }); view.append(box);
   const stageBox = h('div', { style: 'max-width:420px;margin:0 auto;width:100%' }), el = h('div'); stageBox.append(el);
   const MATE = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3'; let demo = null;
-  const preview = (id) => { const at = demo.sqPos('e1'); demo.el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); playMate(demo.el, id, (at.x / 100 + .5) * 12.5, (at.y / 100 + .5) * 12.5, 'wK'); };
+  const preview = (id) => { const at = demo.sqPos('e1'); demo.el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); mateSound(); playMate(demo.el, id, (at.x / 100 + .5) * 12.5, (at.y / 100 + .5) * 12.5, 'wK'); };
   const list = h('div', { class: 'shop' }), bal = h('span', { class: 'coins' });
   function draw() {
     const w = wallet(); bal.textContent = `🪙 ${w.c.toLocaleString()} coins`;
