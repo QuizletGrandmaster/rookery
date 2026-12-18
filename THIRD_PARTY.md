@@ -12,3 +12,8 @@ Added from an image supplied by the site owner (a 12-piece sprite sheet, cut int
 
 ## Profile frames and rank banners
 The frames and banners are original CSS gradients written for this project (no downloaded artwork). Profile pictures are whatever the player uploads from their own device.
+
+## Chess sound effects
+`sounds/*.m4a` come from the *sfx* sound set in lichess (https://github.com/lichess-org/lila/tree/master/public/sound/sfx) by Enigmahack (https://github.com/Enigmahack), licensed AGPLv3+. Converted from MP3 to AAC, otherwise unchanged. Lichess's default "standard" sounds are not free and are not used.
+
+`checkmate.m4a` was supplied by the site owner; its origin and licence are not recorded here.

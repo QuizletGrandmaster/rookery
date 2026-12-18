@@ -148,24 +148,34 @@ function tone(f, d = .08, type = 'triangle', v = .15, delay = 0) {
     o.connect(g).connect(actx.destination); o.start(t); o.stop(t + d);
   } catch {}
 }
-const snd = {
-  move: () => { tone(220, .06, 'triangle', .25); tone(330, .05, 'sine', .1) }, capture: () => { tone(140, .12, 'sawtooth', .18); tone(90, .1, 'square', .1) },
-  check: () => { tone(660, .1, 'square', .1); tone(880, .1, 'square', .1, .08) }, end: () => { [523, 392, 330].forEach((f, i) => tone(f, .25, 'sine', .2, i * .15)) },
-  start: () => { tone(440, .1, 'sine', .15); tone(660, .15, 'sine', .15, .1) }, brilliant: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .35, 'sine', .16, i * .07)); tone(2093, .6, 'triangle', .06, .35); }, low: () => tone(1000, .05, 'square', .08),
-};
-/* checkmate sound (checkmate.m4a), played with the checkmate animation */
-let mateBuf = null, mateSrc = null;
-async function mateSound() {
-  if (!S.sound) return;
+/* Recorded effects in sounds/ (lichess "sfx" set by Enigmahack, AGPLv3+). The synth tones are the fallback while a file loads or if it can't play. */
+const SFX = ['Move', 'Capture', 'Check', 'GenericNotify', 'LowTime', 'Victory', 'Defeat', 'Draw'], sfxBuf = {};
+let sfxAsked = false, lowAt = 0;
+function loadSfx() {
+  if (sfxAsked) return; sfxAsked = true;
   try {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    if (actx.state === 'suspended') actx.resume();
-    mateBuf = mateBuf || await (await fetch('checkmate.m4a')).arrayBuffer().then(b => actx.decodeAudioData(b));
-    try { mateSrc && mateSrc.stop(); } catch {}
-    mateSrc = actx.createBufferSource(); mateSrc.buffer = mateBuf; mateSrc.connect(actx.destination); mateSrc.start();
-  } catch (e) { console.warn('checkmate sound', e); }
+    for (const n of SFX) fetch(`sounds/${n}.m4a`).then(r => r.arrayBuffer()).then(b => actx.decodeAudioData(b)).then(b => { sfxBuf[n] = b; }).catch(() => {});
+  } catch {}
 }
-function moveSound(san) { san.includes('x') ? snd.capture() : snd.move(); if (/[+#]/.test(san)) snd.check(); }
+addEventListener('pointerdown', loadSfx, { once: true }); addEventListener('keydown', loadSfx, { once: true });
+function sample(name, fallback) {
+  if (!S.sound) return;
+  loadSfx();
+  if (!sfxBuf[name]) return fallback && fallback();
+  try { if (actx.state === 'suspended') actx.resume(); const src = actx.createBufferSource(); src.buffer = sfxBuf[name]; src.connect(actx.destination); src.start(); } catch {}
+}
+const snd = {
+  move: () => sample('Move', () => tone(220, .06, 'triangle', .25)), capture: () => sample('Capture', () => tone(140, .12, 'sawtooth', .18)),
+  check: () => sample('Check', () => tone(660, .1, 'square', .1)),
+  end: (outcome) => sample(outcome === 'win' ? 'Victory' : outcome === 'loss' ? 'Defeat' : outcome === 'draw' ? 'Draw' : 'GenericNotify', () => tone(392, .25, 'sine', .2)),
+  start: () => sample('GenericNotify', () => tone(440, .1, 'sine', .15)), brilliant: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .35, 'sine', .16, i * .07)); tone(2093, .6, 'triangle', .06, .35); },
+  low: () => { if (Date.now() - lowAt > 8000) { lowAt = Date.now(); sample('LowTime', () => tone(1000, .05, 'square', .08)); } },
+};
+// checkmate has its own sound (mateSound), so a mating move only plays the move itself
+function moveSound(san) { if (/\+/.test(san)) snd.check(); else if (san.includes('x')) snd.capture(); else snd.move(); }
+/* end-of-game jingle for a finished board: silent on checkmate, which mateSound covers */
+function endSound(chess) { if (!chess.isCheckmate()) snd.end(chess.isDraw() ? 'draw' : undefined); }
 
 /* ============ identity & local profile ============ */
 const cat = (t, i) => { const e = t * 60 + 40 * i; return e < 180 ? 'bullet' : e < 480 ? 'blitz' : e < 1500 ? 'rapid' : 'classical'; };
@@ -371,7 +381,7 @@ function finish(g, result, reason, quiet) {
   if (g.sans.length >= 2) { const t = gTurn(g); g.clocks[t] = Math.max(0, gClock(g, t)); }
   g.runAt = null; g.status = result === '*' ? 'aborted' : 'finished'; g.result = result; g.reason = reason; g.drawOffer = null;
   if (g.role) {
-    snd.end();
+    if (!/checkmate/i.test(reason)) snd.end(g.status !== 'finished' ? undefined : result === '1/2-1/2' ? 'draw' : (result === '1-0') === (g.role === 'w') ? 'win' : 'loss');
     if (g.status === 'finished') {
       const s = result === '1/2-1/2' ? .5 : (result === '1-0') === (g.role === 'w') ? 1 : 0;
       ME.stats[s === 1 ? 'w' : s === 0 ? 'l' : 'd']++;
@@ -872,7 +882,7 @@ function vLocal() {
     const fenB = chess.fen(), mover = chess.turn(); let mv; try { mv = chess.move({ from, to, promotion: promo || 'q' }); } catch { return render(); }
     fens.push(chess.fen()); last.push(mv); moveSound(mv.san); brilliantCheck(ui.board, fenB, mv, mover);
     if (autoFlip && !chess.isGameOver()) { ui.board.setOrientation(chess.turn()); ui.setBars(chess.turn()); }
-    if (chess.isGameOver()) snd.end(); render();
+    if (chess.isGameOver()) endSound(chess); render();
   };
   const load = (fen) => { try { const c = new Chess(fen.trim()); chess = c; startFen = c.fen() === new Chess().fen() ? null : c.fen(); fens = [c.fen()]; last = [null]; ply = null; seenN = 0; ui.board.setOrientation(c.turn()); ui.setBars(c.turn()); render(); return true; } catch { return false; } };
   function render() {
@@ -1092,7 +1102,7 @@ function vComputer(pick) {
       settle(); moveSound(m2.san); render(); if (chess.isGameOver()) return finish();
       if (pre && chess.turn() === mine) { const p = pre; clearPre(); let mv; try { mv = chess.move({ from: p.from, to: p.to, promotion: p.promo || 'q' }); } catch {} if (mv) { settle(); moveSound(mv.san); afterMove(); } }
     }
-    function finish() { over = true; snd.end(); render(); }
+    function finish() { over = true; endSound(chess); render(); }
     function render() {
       if (over) saveOnce();
       setNames();
@@ -1110,7 +1120,7 @@ function vComputer(pick) {
       else if (chess.isDraw()) msg = 'Draw (' + (chess.isStalemate() ? 'stalemate' : chess.isThreefoldRepetition() ? 'repetition' : chess.isInsufficientMaterial() ? 'insufficient material' : '50-move rule') + ')';
       ui.status.replaceChildren(thinking ? h('span', { class: 'spin' }) : '', msg); ui.status.className = 'status' + (over ? ' over' : '');
       ui.ctrl.replaceChildren(
-        h('button', { disabled: over, onclick: () => { over = true; resigned = true; clearPre(); token++; thinking = false; snd.end(); render(); } }, 'Resign'),
+        h('button', { disabled: over, onclick: () => { over = true; resigned = true; clearPre(); token++; thinking = false; snd.end('loss'); render(); } }, 'Resign'),
         h('button', { disabled: L() === 0 || over || !!clk, onclick: () => { token++; thinking = false; if (chess.turn() === mine) chess.undo(); chess.undo(); hint = null; ply = null; clearPre(); if (chess.turn() !== mine) botTurn(); else render(); } }, 'Takeback'),
         h('button', { disabled: thinking || over || chess.turn() !== mine, onclick: async () => { const r = await evalPos(chess.fen(), 1000); if (r.move) { hint = [r.move.from, r.move.to]; render(); } } }, 'Hint'),
         h('button', { onclick: () => { ui.board.flip(); ui.setBars(ui.board.o.orientation); if (evBar) { evBar.classList.toggle('flip', ui.board.o.orientation === 'b'); evFen = ''; } render(); } }, 'Flip'),
@@ -1632,7 +1642,7 @@ function vCoaches() {
       last = m; render(); brilliantCheck(ui.board, fenBefore, m, opp); moveSound(m.san); if (chess.isGameOver()) return finish(); if (m.captured && PV[m.captured] >= 3 && Math.random() < .5) say(`I took your ${PZN[m.captured]} with ${m.san}.`); else if (/\+/.test(m.san)) say('Check! Watch your king.'); prep();
     }
     function finish() {
-      over = true; busy = false; snd.end(); render();
+      over = true; busy = false; endSound(chess); render();
       const win = chess.isCheckmate() ? chess.turn() !== mine : resigned ? false : null;
       say(chess.isDraw() ? co.v.draw : win ? co.v.win : co.v.lose, { btns: [h('button', { class: 'primary', onclick: () => { wantReview = true; go('analysis', chess.pgn()); } }, 'Review game'), h('button', { onclick: () => start() }, 'Play again')] });
     }
@@ -1646,7 +1656,7 @@ function vCoaches() {
       ui.ctrl.replaceChildren(
         h('button', { disabled: over || busy || waiting || chess.turn() !== mine || hist.length < (mine === 'w' ? 2 : 3), onclick: () => { undo(chess.turn() === mine ? 2 : 1); say('Position restored — try a different move.'); } }, 'Take back'),
         h('button', { disabled: over || busy || waiting || chess.turn() !== mine, onclick: () => { if (hints <= 0) return say(co.id === 'rex' ? 'No more hints.' : 'You’ve used up my hints — think it through!'); if (!evB) return say('Give me a second to look at the position…'); hints--; const b = evB.lines[0] && evB.lines[0].move; if (b) { arrows = [toArrow(b)]; render(); say(`Hint: look at ${sanOf(chess.fen(), b)}.${hints < 90 ? ` (${hints} hint${hints === 1 ? '' : 's'} left)` : ''}`); } } }, hints > 90 ? 'Hint' : `Hint (${hints})`),
-        h('button', { disabled: over, onclick: () => { resigned = true; over = true; token++; snd.end(); render(); say(co.v.lose, { btns: [h('button', { class: 'primary', onclick: () => { wantReview = true; go('analysis', chess.pgn()); } }, 'Review game')] }); } }, 'Resign'),
+        h('button', { disabled: over, onclick: () => { resigned = true; over = true; token++; snd.end('loss'); render(); say(co.v.lose, { btns: [h('button', { class: 'primary', onclick: () => { wantReview = true; go('analysis', chess.pgn()); } }, 'Review game')] }); } }, 'Resign'),
         h('button', { onclick: () => { ui.board.flip(); ui.setBars(ui.board.o.orientation); render(); } }, 'Flip'),
         h('button', { class: over ? 'primary' : '', disabled: hist.length < 2, onclick: () => { wantReview = true; go('analysis', chess.pgn()); } }, 'Game review'),
         h('button', { onclick: () => go('coaches') }, 'Coaches'));
