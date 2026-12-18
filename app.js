@@ -587,22 +587,23 @@ function vGame() {
   chatIn.onkeydown = (e) => { if (e.key === 'Enter' && chatIn.value.trim()) { const m = { name: ME.name, text: chatIn.value, spec: !G.role }; G.chat.push(m); emit({ type: 'chat', gid: G.id, ...m }); chatIn.value = ''; render(); } };
   ui.extra.append(h('div', { class: 'chat' }, chatLog, chatIn));
   const len = () => G.sans.length; const live = () => ply === null || ply === len();
+  const sync = () => { if (!rp || rp.verbose.length !== len() || rp.verbose.some((m, i) => m.san !== G.sans[i])) rp = replay(G.sans); return rp; }; // never judge moves against a stale position
   const setPly = (p) => { p = Math.max(0, Math.min(len(), p)); ply = p === len() ? null : p; render(); if (p > 0 && rp) moveSound(rp.verbose[p - 1].san); };
   navButtons(ui, () => ({ ply: ply === null ? len() : ply, len: len() }), setPly);
   let pre = null; const myTurn = () => G.role && G.status === 'playing' && gTurn(G) === G.role;
   const clearPre = () => { pre = null; ui.board.setPremove([]); };
-  ui.board.o.legal = (sq) => !live() || G.status !== 'playing' || !G.role ? [] : myTurn() ? legalFrom(rp.fens[len()])(sq) : premoveFrom(rp.fens[len()], G.role)(sq);
+  ui.board.o.legal = (sq) => !live() || G.status !== 'playing' || !G.role ? [] : myTurn() ? legalFrom(sync().fens[len()])(sq) : premoveFrom(sync().fens[len()], G.role)(sq);
   ui.board.o.canMove = (sq) => { if (!G.role || G.status !== 'playing' || !live()) return false; const p = ui.board.pieces.get(sq); return p && p.key[0] === G.role; };
   ui.board.o.onCancel = clearPre;
   function tryPremove() {
     if (!pre || !myTurn() || !live()) { if (pre && G.status !== 'playing') clearPre(); return; }
-    const p = pre; clearPre(); const c = new Chess(rp.fens[len()]); let mv; try { mv = c.move({ from: p.from, to: p.to, promotion: p.promo || 'q' }); } catch { return; }
+    const p = pre; clearPre(); const c = new Chess(sync().fens[len()]); let mv; try { mv = c.move({ from: p.from, to: p.to, promotion: p.promo || 'q' }); } catch { return; }
     ui.board.setFen(c.fen()); ui.board.setLast(mv); moveSound(mv.san); playMove(G, mv);
   }
   ui.board.o.onMove = (from, to, promo) => {
     if (!myTurn()) { pre = { from, to, promo }; ui.board.setPremove([from, to]); return; }
-    const c = new Chess(rp.fens[len()]); let mv; try { mv = c.move({ from, to, promotion: promo || 'q' }); } catch { return; }
-    ui.board.setFen(c.fen()); ui.board.setLast(mv); moveSound(mv.san); playMove(G, mv);
+    const c = new Chess(sync().fens[len()]); let mv; try { mv = c.move({ from, to, promotion: promo || 'q' }); } catch { render(); return; }
+    ui.board.setFen(c.fen()); ui.board.setLast(mv); moveSound(mv.san); playMove(G, mv); render();
   };
   const myCol = () => G.role;
   const resText = () => G.result === '1-0' ? 'White wins' : G.result === '0-1' ? 'Black wins' : G.result === '1/2-1/2' ? 'Draw' : 'Game aborted';

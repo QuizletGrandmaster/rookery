@@ -100,28 +100,38 @@ export class Board {
     const can = this.o.canMove(sq);
     if (this.sel && this.dests.includes(sq)) { this.tryMove(this.sel, sq); return; }
     if (this.pieces.has(sq) && can) {
+      this.endDrag(); // a drag that never finished (touch cancelled, lost pointer) must not leave stale handlers or a lifted piece behind
       this.select(sq); const p = this.pieces.get(sq); const pe = p.el;
-      let dragging = false; const sx = e.clientX, sy = e.clientY;
+      let dragging = false; const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
       const rect = this.el.getBoundingClientRect(); const size = rect.width / 8;
       const mv = (ev) => {
+        if (ev.pointerId !== undefined && pid !== undefined && ev.pointerId !== pid) return;
         if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
         if (!dragging) { dragging = true; pe.classList.add('drag', 'noanim'); }
         const x = ev.clientX - rect.left - size / 2, y = ev.clientY - rect.top - size / 2;
         pe.style.transform = `translate(${x / size * 100}%,${y / size * 100}%)`;
       };
-      const up = (ev) => {
-        window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+      const drop = (ev, cancelled) => {
+        this.endDrag();
         if (!dragging) return;
-        pe.classList.remove('drag'); const to = this.squareAt(ev);
+        pe.classList.remove('drag'); const to = cancelled ? null : this.squareAt(ev);
         this.place(pe, sq);
         requestAnimationFrame(() => pe.classList.remove('noanim'));
         if (to && to !== sq && this.dests.includes(to)) this.tryMove(sq, to);
-        else if (to === sq) {/* keep selection */}
+        else if (to === sq || cancelled) {/* keep selection */}
         else this.clearSel();
       };
-      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+      const up = (ev) => { if (ev.pointerId !== undefined && pid !== undefined && ev.pointerId !== pid) return; drop(ev, false); };
+      const cancel = (ev) => { if (ev.pointerId !== undefined && pid !== undefined && ev.pointerId !== pid) return; drop(ev, true); };
+      this._drag = { mv, up, cancel, pe };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', cancel);
       mv(e);
     } else this.clearSel();
+  }
+  endDrag() { // remove drag listeners and put a lifted piece back
+    const d = this._drag; if (!d) return; this._drag = null;
+    window.removeEventListener('pointermove', d.mv); window.removeEventListener('pointerup', d.up); window.removeEventListener('pointercancel', d.cancel);
+    if (d.pe.classList.contains('drag')) { d.pe.classList.remove('drag'); for (const [sq, p] of this.pieces) if (p.el === d.pe) this.place(d.pe, sq); requestAnimationFrame(() => d.pe.classList.remove('noanim')); }
   }
   tryMove(from, to) {
     const isPawn = this.pieces.get(from) && this.pieces.get(from).key[1] === 'P';
